@@ -2,6 +2,8 @@ import { useIncidentStore } from '../store/incident.store';
 import { useEndIncident } from '../hooks/useIncident';
 import { useElapsedTime } from '../hooks/useParticipants';
 import { formatElapsed } from '../utils/time';
+import { ShareLocationButton } from './ShareLocationButton';
+import { AreaTool } from './AreaTool';
 
 export function IncidentHeader(): JSX.Element | null {
   const { token, status, isOwner, ownerKey, endedAt, createdAt } = useIncidentStore();
@@ -38,6 +40,10 @@ export function IncidentHeader(): JSX.Element | null {
         {status === 'ended' && (
           <span className="ended-badge">Incident ended · Read-only view</span>
         )}
+        <div className="incident-tools" style={{ display: 'flex', alignItems: 'center', gap: '12px', marginRight: '16px' }}>
+          <ShareLocationButton />
+          <AreaTool isOwner={isOwner} />
+        </div>
         {token && (
           <div className="incident-token">
             <label>Invite Link:</label>

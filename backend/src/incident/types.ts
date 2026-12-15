@@ -37,6 +37,12 @@ export type {
 
 export interface StoredParticipant extends Participant {
   socketId?: string;
+  latitude?: number;
+  longitude?: number;
+  locationAccuracy?: number;
+  locationSharing?: boolean;
+  locationUpdateId?: string;
+  locationLastUpdated?: number;
 }
 
 export interface StoredIncident extends Incident {

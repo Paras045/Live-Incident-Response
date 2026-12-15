@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 import type { Participant, IncidentEvent } from '@cockpit/protocol';
 
+export interface IncidentArea {
+  type: 'Point' | 'LineString' | 'Polygon';
+  coordinates: number[][];
+  label?: string;
+  updatedAt?: number;
+  updateId?: string;
+}
+
 export interface IncidentState {
   // Current incident
   token: string | null;
@@ -8,6 +16,8 @@ export interface IncidentState {
   ownerId: string | null;
   createdAt: number | null;
   endedAt: number | null;
+  incidentArea: IncidentArea | null;
+  locationUpdateIntervalMs: number;
 
   // Current user
   participantId: string | null;
@@ -34,6 +44,8 @@ export interface IncidentState {
     events: IncidentEvent[];
     createdAt: number;
     endedAt?: number;
+    incidentArea?: IncidentArea;
+    locationUpdateIntervalMs?: number;
   }) => void;
   setCurrentUser: (user: { participantId: string; sessionKey: string; ownerKey?: string }) => void;
   clearCurrentUser: () => void;
@@ -44,6 +56,10 @@ export interface IncidentState {
   addEvent: (event: IncidentEvent) => void;
   setEvents: (events: IncidentEvent[]) => void;
   setStatus: (status: 'live' | 'ended', endedAt?: number) => void;
+  setIncidentArea: (area: IncidentArea | null) => void;
+  updateParticipantLocation: (participantId: string, latitude: number, longitude: number, accuracy: number, timestamp: number, updateId?: string) => void;
+  setLocationSharing: (participantId: string, sharing: boolean) => void;
+  setLocationUpdateInterval: (intervalMs: number) => void;
   reset: () => void;
 }
 
@@ -77,6 +93,8 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
   ownerId: null,
   createdAt: null,
   endedAt: null,
+  incidentArea: null,
+  locationUpdateIntervalMs: 10000,
   participantId: initialParticipantId,
   sessionKey: initialSessionKey,
   ownerKey: initialOwnerKey,
@@ -94,6 +112,8 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
       endedAt: incident.endedAt ?? null,
       participants: incident.participants,
       events: incident.events,
+      incidentArea: incident.incidentArea ?? null,
+      locationUpdateIntervalMs: incident.locationUpdateIntervalMs ?? 10000,
     });
 
     // If we have a participantId, check if we're the owner
@@ -164,6 +184,32 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
 
   setStatus: (status, endedAt) => set({ status, endedAt: endedAt ?? null }),
 
+  setIncidentArea: (area) => set({ incidentArea: area }),
+
+  updateParticipantLocation: (participantId, latitude, longitude, accuracy, timestamp, updateId) => {
+    set((state) => ({
+      participants: state.participants.map((p) =>
+        p.participantId === participantId
+          ? { ...p, latitude, longitude, locationAccuracy: accuracy, locationTimestamp: timestamp, locationSharing: true, locationUpdateId: updateId }
+          : p
+      ),
+    }));
+  },
+
+  setLocationSharing: (participantId, sharing) => {
+    set((state) => ({
+      participants: state.participants.map((p) =>
+        p.participantId === participantId
+          ? { ...p, locationSharing: sharing }
+          : p
+      ),
+    }));
+  },
+
+  setLocationUpdateInterval: (intervalMs) => {
+    set({ locationUpdateIntervalMs: intervalMs });
+  },
+
   reset: () => {
     set({
       token: null,
@@ -171,6 +217,8 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
       ownerId: null,
       createdAt: null,
       endedAt: null,
+      incidentArea: null,
+      locationUpdateIntervalMs: 10000,
       participantId: null,
       sessionKey: null,
       ownerKey: null,

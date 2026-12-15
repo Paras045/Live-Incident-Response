@@ -422,3 +422,171 @@ describe('Incident Socket', () => {
     await expect(connected).rejects.toThrow(/GONE|NOT_FOUND|UNAUTHORIZED/);
   });
 });
+
+describe('Location & Area API', () => {
+  async function startIncidentWithParticipant(ownerName: string, participantName: string) {
+    const startRes = await request(app.app).post('/api/incidents').send({ ownerName });
+    const { token, ownerKey, participantId: ownerId, sessionKey: ownerSessionKey } = startRes.body;
+
+    const joinRes = await request(app.app)
+      .post(`/api/incidents/${token}/join`)
+      .send({ name: participantName, requestId: crypto.randomUUID() });
+    const { participantId, sessionKey } = joinRes.body;
+
+    return { token, ownerKey, ownerId, ownerSessionKey, participantId, sessionKey };
+  }
+
+  // --- /location POST ---
+
+  it('POST /location requires sessionKey', async () => {
+    const { token, participantId } = await startIncidentWithParticipant('Owner', 'Participant');
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/location`)
+      .send({ participantId, latitude: 1, longitude: 2, accuracy: 5, updateId: 'u1' });
+    expect(res.status).toBe(401);
+  });
+
+  it('POST /location with wrong sessionKey returns 401', async () => {
+    const { token, participantId } = await startIncidentWithParticipant('Owner', 'Participant');
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/location`)
+      .set('x-session-key', 'wrong-key')
+      .send({ participantId, latitude: 1, longitude: 2, accuracy: 5, updateId: 'u1' });
+    expect(res.status).toBe(401);
+  });
+
+  it('POST /location with sessionKey from different incident returns 401', async () => {
+    const { token, participantId, sessionKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    const { sessionKey: sessionKey2 } = await startIncidentWithParticipant('Owner2', 'Participant2');
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/location`)
+      .set('x-session-key', sessionKey2)
+      .send({ participantId, latitude: 1, longitude: 2, accuracy: 5, updateId: 'u1' });
+    expect(res.status).toBe(401);
+  });
+
+  it('POST /location accepts valid update and returns 200', async () => {
+    const { token, participantId, sessionKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/location`)
+      .set('x-session-key', sessionKey)
+      .send({ participantId, latitude: 45.5, longitude: -73.5, accuracy: 10, updateId: 'u1' });
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+  });
+
+  it('POST /location with repeated updateId is idempotent (applied once)', async () => {
+    const { token, participantId, sessionKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    const updateId = 'same-id';
+    await request(app.app)
+      .post(`/api/incidents/${token}/location`)
+      .set('x-session-key', sessionKey)
+      .send({ participantId, latitude: 1, longitude: 2, accuracy: 5, updateId });
+    await request(app.app)
+      .post(`/api/incidents/${token}/location`)
+      .set('x-session-key', sessionKey)
+      .send({ participantId, latitude: 99, longitude: 99, accuracy: 5, updateId });
+    // Verify location is from first update (idempotent)
+    const incident = app.incidentStore.get(token);
+    const p = incident?.participants.get(participantId);
+    expect(p?.latitude).toBe(1);
+    expect(p?.longitude).toBe(2);
+  });
+
+  it('POST /location after incident end returns 410', async () => {
+    const { token, ownerKey, participantId, sessionKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    await request(app.app).post(`/api/incidents/${token}/end`).send({ ownerKey });
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/location`)
+      .set('x-session-key', sessionKey)
+      .send({ participantId, latitude: 1, longitude: 2, accuracy: 5, updateId: 'u1' });
+    expect(res.status).toBe(410);
+  });
+
+  it('POST /location logs location:started event on first update', async () => {
+    const { token, participantId, sessionKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    await request(app.app)
+      .post(`/api/incidents/${token}/location`)
+      .set('x-session-key', sessionKey)
+      .send({ participantId, latitude: 1, longitude: 2, accuracy: 5, updateId: 'u1' });
+    const incident = app.incidentStore.get(token);
+    const events = incident?.events.filter((e) => e.type.startsWith('location:')) ?? [];
+    expect(events.some((e) => e.type === 'location:started')).toBe(true);
+  });
+
+  // --- /area POST ---
+
+  it('POST /area requires ownerKey', async () => {
+    const { token } = await startIncidentWithParticipant('Owner', 'Participant');
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/area`)
+      .send({ type: 'Polygon', coordinates: [[0, 0], [1, 0], [0, 1], [0, 0]], updateId: 'a1' });
+    expect(res.status).toBe(401);
+  });
+
+  it('POST /area with wrong ownerKey returns 403', async () => {
+    const { token } = await startIncidentWithParticipant('Owner', 'Participant');
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/area`)
+      .set('x-owner-key', 'wrong-key')
+      .send({ type: 'Polygon', coordinates: [[0, 0], [1, 0], [0, 1], [0, 0]], updateId: 'a1' });
+    expect(res.status).toBe(403);
+  });
+
+  it('POST /area with ownerKey from different incident returns 403', async () => {
+    const { token } = await startIncidentWithParticipant('Owner', 'Participant');
+    const { token: token2, ownerKey: ownerKey2 } = await startIncidentWithParticipant('Owner2', 'Participant2');
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/area`)
+      .set('x-owner-key', ownerKey2)
+      .send({ type: 'Polygon', coordinates: [[0, 0], [1, 0], [0, 1], [0, 0]], updateId: 'a1' });
+    expect(res.status).toBe(403);
+  });
+
+  it('POST /area accepts valid update and returns 200', async () => {
+    const { token, ownerKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/area`)
+      .set('x-owner-key', ownerKey)
+      .send({ type: 'Polygon', coordinates: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], updateId: 'a1' });
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+  });
+
+  it('POST /area with repeated updateId is idempotent (applied once)', async () => {
+    const { token, ownerKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    const updateId = 'same-area-id';
+    await request(app.app)
+      .post(`/api/incidents/${token}/area`)
+      .set('x-owner-key', ownerKey)
+      .send({ type: 'Polygon', coordinates: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], updateId });
+    await request(app.app)
+      .post(`/api/incidents/${token}/area`)
+      .set('x-owner-key', ownerKey)
+      .send({ type: 'Polygon', coordinates: [[99, 99], [100, 99], [100, 100], [99, 100], [99, 99]], updateId });
+    // Verify area is from first update (API stores closed ring with 5 points)
+    const incident = app.incidentStore.get(token);
+    expect(incident?.incidentArea?.coordinates).toEqual([[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]);
+  });
+
+  it('POST /area after incident end returns 410', async () => {
+    const { token, ownerKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    await request(app.app).post(`/api/incidents/${token}/end`).send({ ownerKey });
+    const res = await request(app.app)
+      .post(`/api/incidents/${token}/area`)
+      .set('x-owner-key', ownerKey)
+      .send({ type: 'Polygon', coordinates: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], updateId: 'a1' });
+    expect(res.status).toBe(410);
+  });
+
+  it('POST /area logs area:updated event', async () => {
+    const { token, ownerKey } = await startIncidentWithParticipant('Owner', 'Participant');
+    await request(app.app)
+      .post(`/api/incidents/${token}/area`)
+      .set('x-owner-key', ownerKey)
+      .send({ type: 'Polygon', coordinates: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], updateId: 'a1' });
+    const incident = app.incidentStore.get(token);
+    const events = incident?.events.filter((e) => e.type.startsWith('area:')) ?? [];
+    expect(events.some((e) => e.type === 'area:updated')).toBe(true);
+  });
+});

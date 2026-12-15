@@ -9,7 +9,7 @@ import {
 } from '@cockpit/protocol';
 
 export function useIncidentSocket(): void {
-  const { token, sessionKey, ownerKey, setSocketConnected, setIncident, updateParticipant, addEvent, setStatus } = useIncidentStore();
+  const { token, sessionKey, ownerKey, setSocketConnected, setIncident, updateParticipant, addEvent, setStatus, setIncidentArea, updateParticipantLocation } = useIncidentStore();
   // Use refs for values that shouldn't trigger reconnection
   const participantsRef = useRef<Participant[]>([]);
   const ownerIdRef = useRef<string | null>(null);
@@ -164,6 +164,53 @@ export function useIncidentSocket(): void {
         timestamp: data.endedAt,
       });
       socket.disconnect();
+    });
+
+    socket.on(INCIDENT_SOCKET_EVENTS.PARTICIPANT_MOVED, (data: { participantId: string; latitude: number; longitude: number; accuracy: number; locationTimestamp: number; locationUpdateId?: string }) => {
+      console.log('[incident] participant moved:', data.participantId);
+      updateParticipantLocation(data.participantId, data.latitude, data.longitude, data.accuracy, data.locationTimestamp, data.locationUpdateId);
+    });
+
+    socket.on(INCIDENT_SOCKET_EVENTS.INCIDENT_AREA, (data: { type: 'Point' | 'LineString' | 'Polygon'; coordinates: number[][]; label?: string; updatedAt: number; updateId?: string }) => {
+      console.log('[incident] incident area updated:', data.type);
+      setIncidentArea({
+        type: data.type,
+        coordinates: data.coordinates,
+        label: data.label,
+        updatedAt: data.updatedAt,
+        updateId: data.updateId,
+      });
+    });
+
+    socket.on(INCIDENT_SOCKET_EVENTS.INCIDENT_SNAPSHOT, (data: {
+      serverNow: number;
+      incidentArea: { type: 'Point' | 'LineString' | 'Polygon'; coordinates: number[][]; label?: string; updatedAt: number; updateId?: string } | null;
+      participants: Array<Participant & { latitude?: number; longitude?: number; locationAccuracy?: number; locationSharing?: boolean; locationUpdateId?: string; locationLastUpdated?: number }>;
+    }) => {
+      console.log('[incident] incident snapshot received:', { participantCount: data.participants.length, hasArea: !!data.incidentArea, serverNow: data.serverNow });
+
+      // Store server time offset for elapsed computation (optional - we use server-provided createdAt/endedAt)
+      // Could store: setServerTimeOffset(data.serverNow - Date.now())
+
+      // Set incident area if present
+      if (data.incidentArea) {
+        setIncidentArea({
+          type: data.incidentArea.type,
+          coordinates: data.incidentArea.coordinates,
+          label: data.incidentArea.label,
+          updatedAt: data.incidentArea.updatedAt,
+          updateId: data.incidentArea.updateId,
+        });
+      }
+
+      // Update all participants with their location data
+      for (const p of data.participants) {
+        if (p.latitude !== undefined && p.longitude !== undefined && p.locationLastUpdated) {
+          updateParticipantLocation(p.participantId, p.latitude, p.longitude, p.locationAccuracy ?? 10, p.locationLastUpdated, p.locationUpdateId);
+        }
+        // Also update basic participant info (connected status, etc.)
+        updateParticipant(p);
+      }
     });
 
     socket.on(INCIDENT_SOCKET_EVENTS.ERROR, (error: { code: string; message: string }) => {

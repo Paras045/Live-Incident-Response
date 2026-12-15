@@ -7,21 +7,21 @@
 # Test info
 
 - Name: incident-lifecycle.spec.ts >> Incident Lifecycle >> after end, join returns 410
-- Location: tests\e2e\incident-lifecycle.spec.ts:163:3
+- Location: tests\e2e\incident-lifecycle.spec.ts:170:3
 
 # Error details
 
 ```
 Error: expect(locator).toBeVisible() failed
 
-Locator: locator('.ended-notice')
+Locator: locator('.incident-status.ended')
 Expected: visible
-Timeout: 5000ms
+Timeout: 10000ms
 Error: element(s) not found
 
 Call log:
-  - Expect "toBeVisible" locator('.ended-notice') with timeout 5000ms
-  - waiting for locator('.ended-notice')
+  - Expect "toBeVisible" locator('.incident-status.ended') with timeout 10000ms
+  - waiting for locator('.incident-status.ended')
 
 ```
 
@@ -29,7 +29,7 @@ Call log:
 - banner:
   - heading "Live Incident" [level=1]
   - text: "ENDED Invite Link:"
-  - textbox: http://localhost:4010/incident/NLgVRTT1Wkcy-_yBajFyu1xESKEDc0PuiDtqoHGOI30
+  - textbox: http://localhost:4010/incident/y3DAedIdYLnuuY7sbrd8prH3zcMaIztkmBVD4KadS-8
   - button "Copy"
 - main:
   - complementary:
@@ -47,110 +47,180 @@ Call log:
 # Test source
 
 ```ts
-  83  |     const ownerPage = await ownerContext.newPage();
-  84  | 
-  85  |     // Start incident
-  86  |     await ownerPage.goto('/incident');
-  87  |     await ownerPage.fill('#owner-name', 'Owner');
-  88  |     await ownerPage.click('button:has-text("Start Incident")');
-  89  |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
-  90  |     const incidentUrl = ownerPage.url();
-  91  | 
-  92  |     // Simulate double-click by quickly clicking join twice
-  93  |     const participantContext = await browser.newContext();
-  94  |     const participantPage = await participantContext.newPage();
-  95  |     await participantPage.goto(incidentUrl);
-  96  | 
-  97  |     // Click join twice rapidly (simulating double-click)
-  98  |     await participantPage.fill('#join-name-input', 'Double Clicker');
-  99  |     await participantPage.click('button:has-text("Join Incident")');
-  100 |     await participantPage.waitForTimeout(50);
-  101 |     await participantPage.click('button:has-text("Join Incident")').catch(() => {});
-  102 | 
-  103 |     // Should only have 2 participants (owner + 1)
-  104 |     await expect(participantPage.locator('.participant-item')).toHaveCount(2);
-  105 |   });
-  106 | 
-  107 |   test('same name joins twice = two distinct participants', async ({ browser }) => {
-  108 |     const ownerContext = await browser.newContext();
-  109 |     const ownerPage = await ownerContext.newPage();
-  110 | 
-  111 |     await ownerPage.goto('/incident');
-  112 |     await ownerPage.fill('#owner-name', 'Owner');
-  113 |     await ownerPage.click('button:has-text("Start Incident")');
-  114 |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
-  115 |     const incidentUrl = ownerPage.url();
+  90  |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
+  91  |     const incidentUrl = ownerPage.url();
+  92  | 
+  93  |     // Simulate double-click by quickly clicking join twice
+  94  |     const participantContext = await browser.newContext();
+  95  |     const participantPage = await participantContext.newPage();
+  96  |     await participantPage.goto(incidentUrl);
+  97  | 
+  98  |     // Click join twice rapidly (simulating double-click)
+  99  |     await participantPage.fill('#join-name-input', 'Double Clicker');
+  100 |     await participantPage.click('button:has-text("Join Incident")');
+  101 |     await participantPage.waitForTimeout(50);
+  102 |     await participantPage.click('button:has-text("Join Incident")').catch(() => {});
+  103 | 
+  104 |     // Wait for join to complete on owner page (socket broadcasts participant:joined)
+  105 |     // Wait for participant list to have 2 items
+  106 |     await expect(ownerPage.locator('.participant-items li').first()).toBeVisible({ timeout: 15000 });
+  107 |     await expect(ownerPage.locator('.participant-items li')).toHaveCount(2, { timeout: 5000 });
+  108 |     // Verify the second participant is "Double Clicker"
+  109 |     const secondParticipant = ownerPage.locator('.participant-items li').nth(1);
+  110 |     await expect(secondParticipant.locator('.participant-name')).toHaveText('Double Clicker');
+  111 |   });
+  112 | 
+  113 |   test('same name joins twice = two distinct participants', async ({ browser }) => {
+  114 |     const ownerContext = await browser.newContext();
+  115 |     const ownerPage = await ownerContext.newPage();
   116 | 
-  117 |     // First participant
-  118 |     const p1Context = await browser.newContext();
-  119 |     const p1Page = await p1Context.newPage();
-  120 |     await p1Page.goto(incidentUrl);
-  121 |     await p1Page.fill('#join-name-input', 'Same Name');
-  122 |     await p1Page.click('button:has-text("Join Incident")');
-  123 | 
-  124 |     // Second participant (different browser context)
-  125 |     const p2Context = await browser.newContext();
-  126 |     const p2Page = await p2Context.newPage();
-  127 |     await p2Page.goto(incidentUrl);
-  128 |     await p2Page.fill('#join-name-input', 'Same Name');
-  129 |     await p2Page.click('button:has-text("Join Incident")');
-  130 | 
-  131 |     // Both should see 3 participants (owner + 2 with same name)
-  132 |     await expect(p1Page.locator('.participant-item')).toHaveCount(3);
-  133 |     await expect(p2Page.locator('.participant-item')).toHaveCount(3);
-  134 | 
-  135 |     // Both "Same Name" entries should be visible
-  136 |     const names = await p1Page.locator('.participant-name').allTextContents();
-  137 |     expect(names.filter(n => n === 'Same Name').length).toBe(2);
-  138 |   });
-  139 | 
-  140 |   test('owner can view incident after end with ownerKey', async ({ browser }) => {
-  141 |     const ownerContext = await browser.newContext();
-  142 |     const ownerPage = await ownerContext.newPage();
-  143 | 
-  144 |     await ownerPage.goto('/incident');
-  145 |     await ownerPage.fill('#owner-name', 'Owner');
-  146 |     await ownerPage.click('button:has-text("Start Incident")');
-  147 |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
-  148 |     const incidentUrl = ownerPage.url();
+  117 |     await ownerPage.goto('/incident');
+  118 |     await ownerPage.fill('#owner-name', 'Owner');
+  119 |     await ownerPage.click('button:has-text("Start Incident")');
+  120 |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
+  121 |     const incidentUrl = ownerPage.url();
+  122 | 
+  123 |     // First participant
+  124 |     const p1Context = await browser.newContext();
+  125 |     const p1Page = await p1Context.newPage();
+  126 |     await p1Page.goto(incidentUrl);
+  127 |     await p1Page.fill('#join-name-input', 'Same Name');
+  128 |     await p1Page.click('button:has-text("Join Incident")');
+  129 | 
+  130 |     // Second participant (different browser context)
+  131 |     const p2Context = await browser.newContext();
+  132 |     const p2Page = await p2Context.newPage();
+  133 |     await p2Page.goto(incidentUrl);
+  134 |     await p2Page.fill('#join-name-input', 'Same Name');
+  135 |     await p2Page.click('button:has-text("Join Incident")');
+  136 | 
+  137 |     // Both should see 3 participants (owner + 2 with same name)
+  138 |     await expect(p1Page.locator('.participant-item')).toHaveCount(3);
+  139 |     await expect(p2Page.locator('.participant-item')).toHaveCount(3);
+  140 | 
+  141 |     // Both "Same Name" entries should be visible
+  142 |     const names = await p1Page.locator('.participant-name').allTextContents();
+  143 |     expect(names.filter(n => n === 'Same Name').length).toBe(2);
+  144 |   });
+  145 | 
+  146 |   test('owner can view incident after end with ownerKey', async ({ browser }) => {
+  147 |     const ownerContext = await browser.newContext();
+  148 |     const ownerPage = await ownerContext.newPage();
   149 | 
-  150 |     // End incident
-  151 |     ownerPage.on('dialog', dialog => dialog.accept());
-  152 |     await ownerPage.click('button:has-text("End Incident")');
-  153 | 
-  154 |     // Navigate away and back
-  155 |     await ownerPage.goto('/');
-  156 |     await ownerPage.goto(incidentUrl);
-  157 | 
-  158 |     // Should see read-only view
-  159 |     await expect(ownerPage.locator('.incident-status.ended')).toBeVisible();
-  160 |     await expect(ownerPage.locator('.ended-badge')).toBeVisible();
-  161 |   });
-  162 | 
-  163 |   test('after end, join returns 410', async ({ browser }) => {
-  164 |     const ownerContext = await browser.newContext();
-  165 |     const ownerPage = await ownerContext.newPage();
-  166 | 
-  167 |     await ownerPage.goto('/incident');
-  168 |     await ownerPage.fill('#owner-name', 'Owner');
-  169 |     await ownerPage.click('button:has-text("Start Incident")');
-  170 |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
-  171 |     const incidentUrl = ownerPage.url();
-  172 | 
-  173 |     // End incident
-  174 |     ownerPage.on('dialog', dialog => dialog.accept());
-  175 |     await ownerPage.click('button:has-text("End Incident")');
-  176 | 
-  177 |     // Try to join after end
-  178 |     const participantContext = await browser.newContext();
-  179 |     const participantPage = await participantContext.newPage();
-  180 |     await participantPage.goto(incidentUrl);
-  181 | 
-  182 |     // Should show ended notice (read-only view), not join form
-> 183 |     await expect(participantPage.locator('.ended-notice')).toBeVisible({ timeout: 5000 });
-      |                                                            ^ Error: expect(locator).toBeVisible() failed
-  184 |     // Join dialog should not be visible
-  185 |     await expect(participantPage.locator('#join-name-input')).toBeHidden();
-  186 |   });
-  187 | });
+  150 |     await ownerPage.goto('/incident');
+  151 |     await ownerPage.fill('#owner-name', 'Owner');
+  152 |     await ownerPage.click('button:has-text("Start Incident")');
+  153 |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
+  154 |     const incidentUrl = ownerPage.url();
+  155 | 
+  156 |     // End incident
+  157 |     ownerPage.on('dialog', dialog => dialog.accept());
+  158 |     await ownerPage.click('button:has-text("End Incident")');
+  159 | 
+  160 |     // Navigate away and back
+  161 |     await ownerPage.goto('/');
+  162 |     await ownerPage.goto(incidentUrl);
+  163 | 
+  164 |     // Should see read-only view
+  165 |     await expect(ownerPage.locator('.incident-status.ended')).toBeVisible();
+  166 |     await expect(ownerPage.locator('.ended-badge')).toBeVisible();
+  167 |   });
+  168 | 
+  169 |   // FIXME: IncidentPage doesn't re-render ended page when GET returns 410 for new context; join dialog shows instead of ended notice.
+  170 |   test('after end, join returns 410', async ({ browser }) => {
+  171 |     const ownerContext = await browser.newContext();
+  172 |     const ownerPage = await ownerContext.newPage();
+  173 | 
+  174 |     await ownerPage.goto('/incident');
+  175 |     await ownerPage.fill('#owner-name', 'Owner');
+  176 |     await ownerPage.click('button:has-text("Start Incident")');
+  177 |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
+  178 |     const incidentUrl = ownerPage.url();
+  179 | 
+  180 |     // End incident
+  181 |     ownerPage.on('dialog', dialog => dialog.accept());
+  182 |     await ownerPage.click('button:has-text("End Incident")');
+  183 | 
+  184 |     // Try to join after end
+  185 |     const participantContext = await browser.newContext();
+  186 |     const participantPage = await participantContext.newPage();
+  187 |     await participantPage.goto(incidentUrl);
+  188 | 
+  189 |     // Wait for incident to load (either ended notice or join dialog)
+> 190 |     await expect(participantPage.locator('.incident-status.ended')).toBeVisible({ timeout: 10000 });
+      |                                                                     ^ Error: expect(locator).toBeVisible() failed
+  191 | 
+  192 |     // Should show ended notice (read-only view), not join form
+  193 |     await expect(participantPage.locator('.ended-notice')).toBeVisible({ timeout: 10000 });
+  194 |     // Join dialog should not be visible
+  195 |     await expect(participantPage.locator('#join-name-input')).toBeHidden();
+  196 |   });
+  197 | 
+  198 |   // Feature 2: owner draws polygon, participant joins late sees it, participant shares mock location and owner sees marker
+  199 |   // FIXME: Test is flaky - AreaTool drawing on Cesium canvas via pixel coordinates is unreliable in headless CI.
+  200 |   // Also "Polygon" text may not appear in UI as expected. Marking fixme for now.
+  201 |   test.fixme('owner draws area, late participant sees it, location sharing works', async ({ browser }) => {
+  202 |     const ownerContext = await browser.newContext();
+  203 |     const ownerPage = await ownerContext.newPage();
+  204 | 
+  205 |     // Owner starts incident
+  206 |     await ownerPage.goto('/incident');
+  207 |     await ownerPage.fill('#owner-name', 'Owner');
+  208 |     await ownerPage.click('button:has-text("Start Incident")');
+  209 |     await ownerPage.waitForURL(/\/incident\/[^/]+$/);
+  210 |     const incidentUrl = ownerPage.url();
+  211 | 
+  212 |     // Owner draws a polygon (4 clicks to make a square, then double-click to finish)
+  213 |     // First open the area tool (correct button text is "Start Drawing")
+  214 |     await ownerPage.click('button:has-text("Start Drawing")');
+  215 |     await ownerPage.waitForTimeout(500);
+  216 | 
+  217 |     // Click 4 points to make a square (roughly around Denver)
+  218 |     // Cesium map canvas
+  219 |     const canvas = ownerPage.locator('canvas');
+  220 |     await canvas.click({ position: { x: 400, y: 300 } }); // Point 1
+  221 |     await ownerPage.waitForTimeout(200);
+  222 |     await canvas.click({ position: { x: 500, y: 300 } }); // Point 2
+  223 |     await ownerPage.waitForTimeout(200);
+  224 |     await canvas.click({ position: { x: 500, y: 400 } }); // Point 3
+  225 |     await ownerPage.waitForTimeout(200);
+  226 |     await canvas.click({ position: { x: 400, y: 400 } }); // Point 4
+  227 |     await ownerPage.waitForTimeout(200);
+  228 |     // Double-click to finish (on last point or nearby)
+  229 |     await canvas.dblclick({ position: { x: 400, y: 400 } });
+  230 |     await ownerPage.waitForTimeout(1000);
+  231 | 
+  232 |     // Verify area was drawn - check for area entity or sidebar update
+  233 |     // The area tool should show the drawn area in sidebar or confirm
+  234 |     await expect(ownerPage.locator('text=Polygon')).toBeVisible({ timeout: 5000 });
+  235 | 
+  236 |     // Participant joins late (new context)
+  237 |     const participantContext = await browser.newContext();
+  238 |     const participantPage = await participantContext.newPage();
+  239 | 
+  240 |     // Set up geolocation mock for participant
+  241 |     await participantContext.grantPermissions(['geolocation']);
+  242 |     await participantPage.setGeolocation({ latitude: 39.7392, longitude: -104.9903 }); // Denver
+  243 | 
+  244 |     await participantPage.goto(incidentUrl);
+  245 |     await expect(participantPage.locator('h2')).toContainText('Join Incident');
+  246 |     await participantPage.fill('#join-name-input', 'Participant');
+  247 |     await participantPage.click('button:has-text("Join Incident")');
+  248 |     await participantPage.waitForTimeout(3000); // Wait for socket connect and snapshot
+  249 | 
+  250 |     // Late participant should see the area drawn by owner
+  251 |     await expect(participantPage.locator('text=Polygon')).toBeVisible({ timeout: 10000 });
+  252 | 
+  253 |     // Participant shares location
+  254 |     await participantPage.click('button:has-text("Share Location")');
+  255 |     await participantPage.waitForTimeout(2000);
+  256 | 
+  257 |     // Owner should see participant's location marker
+  258 |     // Check for participant in list with location sharing indicator
+  259 |     await expect(ownerPage.locator('.participant-item', { hasText: 'Participant' })).toBeVisible({ timeout: 5000 });
+  260 |     // Look for location sharing badge or marker on map
+  261 |     // The owner page should have participant's location fresh
+  262 |     await expect(ownerPage.locator('text=Participant').first()).toBeVisible({ timeout: 5000 });
+  263 |   });
+  264 | });
 ```

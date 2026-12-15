@@ -60,6 +60,8 @@ export interface GetIncidentResponse {
   events: IncidentEvent[];
   createdAt: number;
   endedAt?: number;
+  incidentArea?: IncidentArea;
+  locationUpdateIntervalMs?: number;
 }
 
 export interface EndIncidentRequest {
@@ -89,13 +91,28 @@ export interface Participant {
   leftAt?: number;
   lastConnectedAt?: number;
   lastDisconnectedAt?: number;
+  // Location sharing (FR-2.2)
+  latitude?: number;
+  longitude?: number;
+  locationAccuracy?: number;
+  locationTimestamp?: number;
+  locationSharing?: boolean;
+  locationUpdateId?: string;
 }
 
 export interface IncidentEvent {
-  type: 'joined' | 'left' | 'connected' | 'disconnected' | 'ended';
+  type: 'joined' | 'left' | 'connected' | 'disconnected' | 'ended' | 'location:started' | 'location:updated' | 'location:stopped' | 'area:updated';
   participantId: string;
   participantName: string;
   timestamp: number;
+}
+
+export interface IncidentArea {
+  type: 'Point' | 'LineString' | 'Polygon';
+  coordinates: number[][];
+  label?: string;
+  updatedAt?: number;
+  updateId?: string;
 }
 
 // Incident API functions
@@ -130,5 +147,59 @@ export async function endIncident(token: string, ownerKey: string): Promise<EndI
   return apiFetch<EndIncidentResponse>(`/api/incidents/${token}/end`, {
     method: 'POST',
     body: { ownerKey },
+  });
+}
+
+// Location API
+export interface UpdateLocationRequest {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  updateId: string;
+}
+
+export interface UpdateLocationResponse {
+  ok: true;
+}
+
+export async function updateLocation(
+  token: string,
+  latitude: number,
+  longitude: number,
+  accuracy: number,
+  updateId: string,
+  sessionKey?: string
+): Promise<UpdateLocationResponse> {
+  return apiFetch<UpdateLocationResponse>(`/api/incidents/${token}/location`, {
+    method: 'POST',
+    body: { latitude, longitude, accuracy, updateId },
+    sessionKey,
+  });
+}
+
+// Area API
+export interface UpdateAreaRequest {
+  type: 'Point' | 'LineString' | 'Polygon';
+  coordinates: number[][];
+  label?: string;
+  updateId: string;
+}
+
+export interface UpdateAreaResponse {
+  ok: true;
+}
+
+export async function updateArea(
+  token: string,
+  type: 'Point' | 'LineString' | 'Polygon',
+  coordinates: number[][],
+  updateId: string,
+  ownerKey?: string,
+  label?: string
+): Promise<UpdateAreaResponse> {
+  return apiFetch<UpdateAreaResponse>(`/api/incidents/${token}/area`, {
+    method: 'POST',
+    body: { type, coordinates, label, updateId },
+    ownerKey,
   });
 }

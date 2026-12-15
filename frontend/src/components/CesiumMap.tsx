@@ -4,7 +4,12 @@ import 'cesium/Build/Cesium/Widgets/widgets.css';
 import type { DeviceInfo } from '@cockpit/protocol';
 import { config, type MapTerrain, type MapTiles } from '../config';
 import { useTelemetryStore, type TelemetryState } from '../store/telemetry.store';
+import { useIncidentStore } from '../store/incident.store';
+import { computeParticipantFreshness, type FreshnessState } from '@cockpit/protocol';
 import { TESTIDS } from '../testids';
+
+// Export viewer ref for AreaTool
+export let viewerRef: { current: Cesium.Viewer | null } = { current: null };
 
 const HOME_FLY_HEIGHT_M = 1500;
 const PAN_MIN_HEIGHT_M = 400;
@@ -213,7 +218,11 @@ function syncEntities(
   ground: Map<string, number>,
 ): void {
   const byId = new Map<string, DeviceInfo>(state.devices.map((d) => [d.id, d]));
+  const incidentStore = useIncidentStore.getState();
+  const participants = incidentStore.participants;
+  const incidentArea = incidentStore.incidentArea;
 
+  // --- Existing drone/dock sync ---
   for (const device of state.devices) {
     const dd = state.data[device.id];
 
@@ -221,7 +230,6 @@ function syncEntities(
       const loc = dd?.dock?.dock_location;
       if (!loc) continue;
       const entity = viewer.entities.getOrCreateEntity(device.id);
-      // Docks stand on the ground; their reported altitude is shown in the height label.
       const dockGround = groundHeight(viewer, ground, device.id, loc.longitude, loc.latitude);
       entity.position = new Cesium.ConstantPositionProperty(
         Cesium.Cartesian3.fromDegrees(loc.longitude, loc.latitude, dockGround),
@@ -231,21 +239,13 @@ function syncEntities(
       const dockSelected = byId.get(device.droneId ?? '')?.id === state.selectedDeviceId;
       if (!entity.billboard) {
         entity.billboard = new Cesium.BillboardGraphics({
-          width: 44,
-          height: 44,
-          verticalOrigin: Cesium.VerticalOrigin.CENTER,
-          scaleByDistance: DOCK_SCALE_BY_DISTANCE,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          width: 44, height: 44, verticalOrigin: Cesium.VerticalOrigin.CENTER,
+          scaleByDistance: DOCK_SCALE_BY_DISTANCE, disableDepthTestDistance: Number.POSITIVE_INFINITY,
         });
         entity.label = new Cesium.LabelGraphics({
-          text: device.name,
-          font: '13px Inter, sans-serif',
-          fillColor: Cesium.Color.WHITE,
-          outlineColor: Cesium.Color.BLACK,
-          outlineWidth: 2,
-          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-          verticalOrigin: Cesium.VerticalOrigin.TOP,
-          pixelOffset: new Cesium.Cartesian2(0, 24),
+          text: device.name, font: '13px Inter, sans-serif', fillColor: Cesium.Color.WHITE,
+          outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          verticalOrigin: Cesium.VerticalOrigin.TOP, pixelOffset: new Cesium.Cartesian2(0, 24),
           disableDepthTestDistance: Number.POSITIVE_INFINITY,
         });
       }
@@ -265,7 +265,6 @@ function syncEntities(
     const selected = state.selectedDeviceId === device.id;
     const status = dd?.flight_status?.flight_status ?? '';
     const heading = dd?.attitude?.yaw ?? 0;
-    // Heights are drawn relative to the ground at the take-off point: take-off ASL maps to that ground.
     const home = dd?.global_position?.home_position;
     const homeGround = home ? groundHeight(viewer, ground, `home:${device.id}`, home.longitude, home.latitude) : 0;
     const offset = homeGround - (pos.elevation - pos.height);
@@ -277,20 +276,13 @@ function syncEntities(
     syncHeightReference(viewer, device.id, pos.longitude, pos.latitude, droneH, groundBelow, formatHeight(pos.height));
     if (!entity.model) {
       entity.model = new Cesium.ModelGraphics({
-        scale: DRONE_MODEL_STYLE.scale,
-        minimumPixelSize: DRONE_MODEL_STYLE.minimumPixelSize,
-        maximumScale: DRONE_MODEL_STYLE.maximumScale,
-        heightReference: Cesium.HeightReference.NONE,
+        scale: DRONE_MODEL_STYLE.scale, minimumPixelSize: DRONE_MODEL_STYLE.minimumPixelSize,
+        maximumScale: DRONE_MODEL_STYLE.maximumScale, heightReference: Cesium.HeightReference.NONE,
       });
       entity.label = new Cesium.LabelGraphics({
-        font: '13px Inter, sans-serif',
-        fillColor: Cesium.Color.WHITE,
-        outlineColor: Cesium.Color.BLACK,
-        outlineWidth: 2,
-        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
-        verticalOrigin: Cesium.VerticalOrigin.TOP,
-        pixelOffset: new Cesium.Cartesian2(0, 28),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        font: '13px Inter, sans-serif', fillColor: Cesium.Color.WHITE, outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.TOP,
+        pixelOffset: new Cesium.Cartesian2(0, 28), disableDepthTestDistance: Number.POSITIVE_INFINITY,
       });
     }
     entity.model!.uri = new Cesium.ConstantProperty(selected ? DRONE_MODEL.selected : DRONE_MODEL.unselected);
@@ -300,15 +292,107 @@ function syncEntities(
     if (track && track.length >= 2) {
       const line = viewer.entities.getOrCreateEntity(trackId(device.id));
       const positions = Cesium.Cartesian3.fromDegreesArrayHeights(track.flatMap(([lon, lat, asl]) => [lon, lat, asl + offset]));
-      if (!line.polyline) {
-        line.polyline = new Cesium.PolylineGraphics({ width: 2, material: COLOR_TRACK });
-      }
+      if (!line.polyline) line.polyline = new Cesium.PolylineGraphics({ width: 2, material: COLOR_TRACK });
       line.polyline.positions = new Cesium.ConstantProperty(positions);
     }
   }
 
+  // Clean up old drone/dock entities
   for (const entity of viewer.entities.values.slice()) {
     if (!byId.has(ownerId(String(entity.id)))) viewer.entities.remove(entity);
+  }
+
+  // --- Participant entities (FR-2.2) ---
+  const now = Date.now();
+  for (const p of participants) {
+    if (p.latitude === undefined || p.longitude === undefined) continue;
+    const entity = viewer.entities.getOrCreateEntity(`participant:${p.participantId}`);
+    const freshness = computeParticipantFreshness(p.locationTimestamp, now);
+    const isOwner = p.role === 'owner';
+    const color = isOwner ? Cesium.Color.ORANGE : Cesium.Color.CYAN;
+    const freshnessColor = freshness === 'Live' ? Cesium.Color.LIME :
+      freshness === 'Delayed' ? Cesium.Color.YELLOW :
+      freshness === 'Stale' ? Cesium.Color.ORANGE :
+      freshness === 'Disconnected' ? Cesium.Color.RED : Cesium.Color.GRAY;
+
+    entity.position = new Cesium.ConstantPositionProperty(Cesium.Cartesian3.fromDegrees(p.longitude, p.latitude, 10));
+    if (!entity.billboard) {
+      entity.billboard = new Cesium.BillboardGraphics({
+        image: 'assets/markers/person.svg', width: 28, height: 28,
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      });
+      entity.label = new Cesium.LabelGraphics({
+        font: '12px Inter, sans-serif', fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: Cesium.VerticalOrigin.TOP, pixelOffset: new Cesium.Cartesian2(0, -30),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      });
+    }
+    entity.label!.text = new Cesium.ConstantProperty(p.name);
+    entity.billboard!.color = new Cesium.ConstantProperty(isOwner ? Cesium.Color.ORANGE : Cesium.Color.CYAN);
+
+    // Accuracy circle
+    const accuracy = p.locationAccuracy ?? 10;
+    const circle = viewer.entities.getOrCreateEntity(`participant:${p.participantId}:accuracy`);
+    circle.ellipse = new Cesium.EllipseGraphics({
+      semiMinorAxis: accuracy, semiMajorAxis: accuracy,
+      material: color.withAlpha(0.15), outline: true, outlineColor: color.withAlpha(0.5), outlineWidth: 1,
+      height: 5, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+    });
+    circle.show = accuracy > 1;
+
+    // Freshness badge
+    const badge = viewer.entities.getOrCreateEntity(`participant:${p.participantId}:freshness`);
+    badge.position = new Cesium.ConstantPositionProperty(Cesium.Cartesian3.fromDegrees(p.longitude, p.latitude, 15));
+    badge.label = new Cesium.LabelGraphics({
+      text: freshness, font: '10px Inter, sans-serif', fillColor: freshnessColor,
+      outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+      verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -40),
+      disableDepthTestDistance: Number.POSITIVE_INFINITY, showBackground: true,
+      backgroundColor: Cesium.Color.BLACK.withAlpha(0.7), backgroundPadding: new Cesium.Cartesian2(4, 2),
+    });
+  }
+
+  // --- Incident Area entity (FR-2.4) ---
+  if (incidentArea) {
+    const areaEntity = viewer.entities.getOrCreateEntity('incident:area');
+    if (incidentArea.type === 'Point' && incidentArea.coordinates.length === 1) {
+      const [lon, lat] = incidentArea.coordinates[0];
+      areaEntity.position = new Cesium.ConstantPositionProperty(Cesium.Cartesian3.fromDegrees(lon, lat, 20));
+      if (!areaEntity.billboard) {
+        areaEntity.billboard = new Cesium.BillboardGraphics({
+          image: 'assets/markers/incident-point.svg', width: 36, height: 36,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        });
+        areaEntity.label = new Cesium.LabelGraphics({
+          text: incidentArea.label ?? 'Incident Area', font: '14px Inter, sans-serif',
+          fillColor: Cesium.Color.WHITE, outlineColor: Cesium.Color.BLACK, outlineWidth: 2,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.TOP,
+          pixelOffset: new Cesium.Cartesian2(0, -24), disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        });
+      }
+      areaEntity.polygon = undefined; areaEntity.polyline = undefined;
+    } else if (incidentArea.type === 'LineString') {
+      const positions = incidentArea.coordinates.flatMap(c => [c[0], c[1], 0]);
+      areaEntity.polyline = new Cesium.PolylineGraphics({
+        positions: Cesium.Cartesian3.fromDegreesArrayHeights(positions), width: 3, material: Cesium.Color.CYAN,
+        clampToGround: true,
+      });
+      areaEntity.billboard = undefined; areaEntity.polygon = undefined;
+    } else if (incidentArea.type === 'Polygon') {
+      const closed = [...incidentArea.coordinates.flatMap(c => [c[0], c[1], 0]), incidentArea.coordinates[0][0], incidentArea.coordinates[0][1], 0];
+      areaEntity.polygon = new Cesium.PolygonGraphics({
+        hierarchy: new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArrayHeights(closed)),
+        material: Cesium.Color.CYAN.withAlpha(0.2), outline: true, outlineColor: Cesium.Color.CYAN, outlineWidth: 2,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+      });
+      areaEntity.billboard = undefined; areaEntity.polyline = undefined;
+    }
+  } else {
+    // Remove area entity if no area
+    const areaEntity = viewer.entities.getById('incident:area');
+    if (areaEntity) viewer.entities.remove(areaEntity);
   }
 
   viewer.scene.requestRender();
@@ -332,7 +416,6 @@ function setView(viewer: Cesium.Viewer, view: MapView): void {
 
 export function CesiumMap() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const viewerRef = useRef<Cesium.Viewer | null>(null);
   const [view, setViewState] = useState<MapView>('3d');
 
   useEffect(() => {
@@ -359,13 +442,18 @@ export function CesiumMap() {
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
     syncEntities(viewer, useTelemetryStore.getState(), flownHome, ground);
-    const unsubscribe = useTelemetryStore.subscribe((state) => {
+    const unsubscribeTelemetry = useTelemetryStore.subscribe((state) => {
       syncEntities(viewer, state, flownHome, ground);
       panToDevice(viewer, state, lastPanSeq, ground);
     });
+    // Also subscribe to incident store for participant/area updates
+    const unsubscribeIncident = useIncidentStore.subscribe((state) => {
+      syncEntities(viewer, useTelemetryStore.getState(), flownHome, ground);
+    });
 
     return () => {
-      unsubscribe();
+      unsubscribeTelemetry();
+      unsubscribeIncident();
       handler.destroy();
       viewerRef.current = null;
       viewer.destroy();

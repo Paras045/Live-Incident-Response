@@ -32,6 +32,58 @@ function sendParticipantList(ns: Namespace, incident: StoredIncident): void {
   ns.emit(INCIDENT_SOCKET_EVENTS.PARTICIPANT_LIST, participants);
 }
 
+function sendSnapshot(ns: Namespace, incident: StoredIncident): void {
+  const serverNow = Date.now();
+
+  // Build participants with location data
+  const participants = Array.from(incident.participants.values()).map((p) => ({
+    participantId: p.participantId,
+    name: p.name,
+    role: p.role,
+    sessionKey: p.sessionKey,
+    connected: p.connected,
+    joinedAt: p.joinedAt,
+    leftAt: p.leftAt,
+    lastConnectedAt: p.lastConnectedAt,
+    lastDisconnectedAt: p.lastDisconnectedAt,
+    latitude: p.latitude,
+    longitude: p.longitude,
+    locationAccuracy: p.locationAccuracy,
+    locationSharing: p.locationSharing,
+    locationUpdateId: p.locationUpdateId,
+    locationLastUpdated: p.locationLastUpdated,
+  }));
+
+  // Build incident area
+  const incidentArea = incident.incidentArea ?? null;
+
+  console.log('[incident-socket] Emitting incident:snapshot', {
+    participantCount: participants.length,
+    hasArea: !!incidentArea,
+    serverNow,
+  });
+
+  ns.emit(INCIDENT_SOCKET_EVENTS.INCIDENT_SNAPSHOT, {
+    serverNow,
+    incidentArea,
+    participants,
+  });
+
+  // Also emit participant:list for backward compatibility with existing clients/tests
+  const basicParticipants = participants.map((p) => ({
+    participantId: p.participantId,
+    name: p.name,
+    role: p.role,
+    sessionKey: p.sessionKey,
+    connected: p.connected,
+    joinedAt: p.joinedAt,
+    leftAt: p.leftAt,
+    lastConnectedAt: p.lastConnectedAt,
+    lastDisconnectedAt: p.lastDisconnectedAt,
+  }));
+  ns.emit(INCIDENT_SOCKET_EVENTS.PARTICIPANT_LIST, basicParticipants);
+}
+
 function sendError(socket: Socket, code: string, message: string): void {
   socket.emit(INCIDENT_SOCKET_EVENTS.ERROR, { code, message });
 }
@@ -144,11 +196,11 @@ export function attachIncidentSocket(io: SocketIOServer): void {
       // Mark as connected in store
       incidentStore.connect(token, participantId);
 
-      // Send current participant list to the new connection
+      // Send full snapshot (area + all participant locations + participant list + server time)
       // Use setImmediate to ensure client has time to register listeners
       setImmediate(() => {
-        console.log('[incident-socket] Sending participant list');
-        sendParticipantList(nsp, incident);
+        console.log('[incident-socket] Sending snapshot');
+        sendSnapshot(nsp, incident);
       });
 
       // Notify others that this participant connected

@@ -10,11 +10,24 @@ import { JoinDialog } from '../components/JoinDialog';
 export function IncidentPage(): JSX.Element {
   const { token } = useParams<{ token?: string }>();
   const navigate = useNavigate();
-  const { token: currentToken, participantId, setIncident, setCurrentUser, reset, status, setToken } = useIncidentStore();
+  const { token: currentToken, participantId, setIncident, setCurrentUser, reset, status, setToken, setLocationUpdateInterval } = useIncidentStore();
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState('');
   const [ownerName, setOwnerName] = useState('');
+
+  // Parse URL query param for location update interval override
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const locInterval = params.get('locInterval');
+    if (locInterval) {
+      const intervalMs = parseInt(locInterval, 10);
+      if (!isNaN(intervalMs) && intervalMs > 0) {
+        setLocationUpdateInterval(intervalMs);
+        console.log(`[IncidentPage] Override locationUpdateInterval from URL: ${intervalMs}ms`);
+      }
+    }
+  }, [setLocationUpdateInterval]);
 
   // Connect to socket if we have a token
   const { sessionKey: storeSessionKey, ownerKey: storeOwnerKey, participantId: storeParticipantId } = useIncidentStore();

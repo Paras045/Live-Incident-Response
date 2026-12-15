@@ -227,7 +227,11 @@ export type IncidentEventType =
   | 'left'
   | 'connected'
   | 'disconnected'
-  | 'ended';
+  | 'ended'
+  | 'location:started'
+  | 'location:updated'
+  | 'location:stopped'
+  | 'area:updated';
 
 export type ParticipantRole = 'owner' | 'participant';
 
@@ -248,6 +252,13 @@ export interface Participant {
   leftAt?: number;
   lastConnectedAt?: number;
   lastDisconnectedAt?: number;
+  // Location sharing (FR-2.2)
+  latitude?: number;
+  longitude?: number;
+  locationAccuracy?: number;      // meters
+  locationTimestamp?: number;     // server time of last update
+  locationSharing?: boolean;      // actively sharing
+  locationUpdateId?: string;      // for idempotency
 }
 
 export interface Incident {
@@ -261,6 +272,16 @@ export interface Incident {
   endedAt?: number;
   // Idempotency: map of requestId -> participantId for deduplication
   processedRequestIds: Set<string>;
+  // Incident area (FR-2.4)
+  incidentArea?: {
+    type: 'Point' | 'LineString' | 'Polygon';
+    coordinates: number[][]; // [lon, lat] per point
+    label?: string;
+    updatedAt?: number;       // server time
+    updateId?: string;        // for idempotency
+  };
+  // Config
+  locationUpdateIntervalMs?: number; // default 10000, test 1000
 }
 
 export interface StartIncidentRequest {
@@ -322,6 +343,9 @@ export const INCIDENT_SOCKET_EVENTS = {
   PARTICIPANT_DISCONNECTED: 'participant:disconnected',
   INCIDENT_ENDED: 'incident:ended',
   PARTICIPANT_LIST: 'participant:list',
+  PARTICIPANT_MOVED: 'participant:moved',
+  INCIDENT_AREA: 'incident:area',
+  INCIDENT_SNAPSHOT: 'incident:snapshot',
   ERROR: 'error',
 } as const;
 
@@ -332,4 +356,63 @@ export type IncidentSocketEvent =
   | { event: typeof INCIDENT_SOCKET_EVENTS.PARTICIPANT_DISCONNECTED; data: { participantId: string } }
   | { event: typeof INCIDENT_SOCKET_EVENTS.INCIDENT_ENDED; data: { endedAt: number } }
   | { event: typeof INCIDENT_SOCKET_EVENTS.PARTICIPANT_LIST; data: Participant[] }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.PARTICIPANT_MOVED; data: { participantId: string; latitude: number; longitude: number; accuracy: number; locationTimestamp: number; locationUpdateId?: string } }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.INCIDENT_AREA; data: { type: 'Point' | 'LineString' | 'Polygon'; coordinates: number[][]; label?: string; updatedAt: number; updateId?: string } }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.INCIDENT_SNAPSHOT; data: {
+      serverNow: number;
+      incidentArea: { type: 'Point' | 'LineString' | 'Polygon'; coordinates: number[][]; label?: string; updatedAt: number; updateId?: string } | null;
+      participants: Array<Participant & { latitude?: number; longitude?: number; locationAccuracy?: number; locationSharing?: boolean; locationUpdateId?: string; locationLastUpdated?: number }>;
+    } }
   | { event: typeof INCIDENT_SOCKET_EVENTS.ERROR; data: { code: string; message: string } };
+
+// ===== Freshness (NFR 8.1) =====
+// Single threshold config used for both participants and drones.
+// Input: last update age in ms (server time - lastUpdateMs)
+// Output: FreshnessState
+
+export type FreshnessState = 'Live' | 'Delayed' | 'Stale' | 'Disconnected' | 'Unavailable';
+
+export const FRESHNESS_THRESHOLDS = {
+  live: 5000,      // < 5s
+  delayed: 15000,  // < 15s
+  stale: 60000,    // < 60s
+  // >= 60s = Disconnected, no data = Unavailable
+} as const;
+
+export interface FreshnessThresholds {
+  live: number;
+  delayed: number;
+  stale: number;
+}
+
+/** Compute freshness state from last update age. Pure function. */
+export function computeFreshness(
+  lastUpdateMs: number | undefined,
+  nowMs: number,
+  thresholds: FreshnessThresholds = FRESHNESS_THRESHOLDS
+): FreshnessState {
+  if (lastUpdateMs === undefined || lastUpdateMs === null) return 'Unavailable';
+  const age = nowMs - lastUpdateMs;
+  if (age < thresholds.live) return 'Live';
+  if (age < thresholds.delayed) return 'Delayed';
+  if (age < thresholds.stale) return 'Stale';
+  return 'Disconnected';
+}
+
+/** Helper: compute freshness for a drone attribute (uses simulator timestamp). */
+export function computeDroneFreshness(
+  lastPayloadTimestamp: number | undefined,
+  nowMs: number,
+  thresholds: FreshnessThresholds = FRESHNESS_THRESHOLDS
+): FreshnessState {
+  return computeFreshness(lastPayloadTimestamp, nowMs, thresholds);
+}
+
+/** Helper: compute freshness for a participant location. */
+export function computeParticipantFreshness(
+  locationTimestamp: number | undefined,
+  nowMs: number,
+  thresholds: FreshnessThresholds = FRESHNESS_THRESHOLDS
+): FreshnessState {
+  return computeFreshness(locationTimestamp, nowMs, thresholds);
+}
