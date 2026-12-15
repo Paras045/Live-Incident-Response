@@ -38,3 +38,38 @@ export const DRONE_TESTIDS = {
   altitude: 'drone-altitude',
   flightStatus: 'drone-flight-status',
 } as const;
+
+// Feature 4: Markers + Photos + Chat
+export const FEATURE4_TESTIDS = {
+  // MarkerTool
+  markerTool: 'marker-tool',
+  markerLabelInput: 'marker-label-input',
+  markerPlaceBtn: 'marker-place-btn',
+  markerCancelBtn: 'marker-cancel-btn',
+  markerPreview: 'marker-preview',
+  markerListItem: (id: string) => `marker-list-item-${id}`,
+  markerDelete: (id: string) => `marker-delete-${id}`,
+  markerListEmpty: 'marker-list-empty',
+
+  // ChatPanel
+  chatPanel: 'chat-panel',
+  chatTabAll: 'chat-tab-all',
+  chatTab: (participantId: string) => `chat-tab-${participantId}`,
+  chatMessage: (id: string) => `chat-message-${id}`,
+  chatMessageAuthor: (id: string) => `chat-message-author-${id}`,
+  chatMessageText: (id: string) => `chat-message-text-${id}`,
+  chatMessageTime: (id: string) => `chat-message-time-${id}`,
+  chatMessageStatus: (id: string) => `chat-message-status-${id}`,
+  chatInput: 'chat-input',
+  chatSendBtn: 'chat-send-btn',
+
+  // PhotoTool
+  photoTool: 'photo-tool',
+  photoInput: 'photo-input',
+  photoCaptureBtn: 'photo-capture-btn',
+  photoPreview: 'photo-preview',
+  photoRemoveBtn: 'photo-remove-btn',
+  photoMapLocationCheckbox: 'photo-map-location-checkbox',
+  photoCancelBtn: 'photo-cancel-btn',
+  photoUploadBtn: 'photo-upload-btn',
+} as const;

@@ -4,6 +4,11 @@ import { incidentStore } from './store.js';
 import {
   INCIDENT_SOCKET_EVENTS,
   type Participant,
+  // Feature 4
+  type IncidentMarker,
+  type IncidentMessage,
+  type IncidentPhoto,
+  type MessageAck,
 } from '@cockpit/protocol';
 
 interface IncidentSocketAuth {
@@ -57,9 +62,21 @@ function sendSnapshot(ns: Namespace, incident: StoredIncident): void {
   // Build incident area
   const incidentArea = incident.incidentArea ?? null;
 
+  // Feature 4: Build markers, messages, photos, messageAcks
+  const markers: IncidentMarker[] = Array.from(incident.markers.values());
+  const messages: IncidentMessage[] = Array.from(incident.messages.values());
+  const photos: IncidentPhoto[] = Array.from(incident.photos.values());
+  const messageAcks: Record<string, MessageAck[]> = {};
+  for (const [messageId, acks] of incident.messageAcks.entries()) {
+    messageAcks[messageId] = acks;
+  }
+
   console.log('[incident-socket] Emitting incident:snapshot', {
     participantCount: participants.length,
     hasArea: !!incidentArea,
+    markersCount: markers.length,
+    messagesCount: messages.length,
+    photosCount: photos.length,
     serverNow,
   });
 
@@ -67,6 +84,10 @@ function sendSnapshot(ns: Namespace, incident: StoredIncident): void {
     serverNow,
     incidentArea,
     participants,
+    markers,
+    messages,
+    photos,
+    messageAcks,
   });
 
   // Also emit participant:list for backward compatibility with existing clients/tests

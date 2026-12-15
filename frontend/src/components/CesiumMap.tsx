@@ -6,7 +6,8 @@ import { config, type MapTerrain, type MapTiles } from '../config';
 import { useTelemetryStore, type TelemetryState } from '../store/telemetry.store';
 import { useIncidentStore } from '../store/incident.store';
 import { computeParticipantFreshness, computeDroneFreshness, computeFreshness, type FreshnessState, FRESHNESS_THRESHOLDS } from '@cockpit/protocol';
-import { TESTIDS } from '../testids';
+import type { IncidentMarker, IncidentPhoto } from '@cockpit/protocol';
+import { TESTIDS, FEATURE4_TESTIDS } from '../testids';
 
 // Export viewer ref for AreaTool
 export let viewerRef: { current: Cesium.Viewer | null } = { current: null };
@@ -302,8 +303,118 @@ function syncEntities(
     if (!byId.has(ownerId(String(entity.id)))) viewer.entities.remove(entity);
   }
 
+  // --- Incident Markers (FR-4.1) ---
+  const { markers, photos } = incidentStore;
+  const currentNow = Date.now();
+
+  for (const marker of markers) {
+    const [lon, lat] = marker.coordinates;
+    const entity = viewer.entities.getOrCreateEntity(`incident:marker:${marker.id}`);
+    entity.position = new Cesium.ConstantPositionProperty(Cesium.Cartesian3.fromDegrees(lon, lat, 5));
+    if (!entity.billboard) {
+      entity.billboard = new Cesium.BillboardGraphics({
+        image: 'assets/markers/marker.svg',
+        width: 32,
+        height: 32,
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      });
+      entity.label = new Cesium.LabelGraphics({
+        font: '12px Inter, sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: Cesium.VerticalOrigin.TOP,
+        pixelOffset: new Cesium.Cartesian2(0, -30),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        showBackground: true,
+        backgroundColor: Cesium.Color.BLACK.withAlpha(0.8),
+        backgroundPadding: new Cesium.Cartesian2(6, 3),
+      });
+    }
+    entity.label!.text = new Cesium.ConstantProperty(marker.label);
+    entity.billboard!.color = new Cesium.ConstantProperty(Cesium.Color.RED);
+
+    // Author/time badge
+    const author = incidentStore.participants.find(p => p.participantId === marker.authorId);
+    const authorBadge = viewer.entities.getOrCreateEntity(`incident:marker:${marker.id}:author`);
+    authorBadge.position = new Cesium.ConstantPositionProperty(Cesium.Cartesian3.fromDegrees(lon, lat, 10));
+    authorBadge.label = new Cesium.LabelGraphics({
+      text: `${author?.name ?? 'Unknown'} • ${new Date(marker.createdAt).toLocaleTimeString()}`,
+      font: '10px Inter, sans-serif',
+      fillColor: Cesium.Color.WHITE,
+      outlineColor: Cesium.Color.BLACK,
+      outlineWidth: 2,
+      style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+      verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+      pixelOffset: new Cesium.Cartesian2(0, -40),
+      disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      showBackground: true,
+      backgroundColor: Cesium.Color.BLACK.withAlpha(0.7),
+      backgroundPadding: new Cesium.Cartesian2(4, 2),
+    });
+  }
+
+  // Clean up removed markers
+  const activeMarkerIds = new Set(markers.map(m => m.id));
+  for (const entity of viewer.entities.values.slice()) {
+    const id = String(entity.id);
+    if (id.startsWith('incident:marker:') && !id.includes(':author')) {
+      const markerId = id.replace('incident:marker:', '');
+      if (!activeMarkerIds.has(markerId)) {
+        viewer.entities.remove(entity);
+        // Also remove author badge
+        const authorBadge = viewer.entities.getById(`incident:marker:${markerId}:author`);
+        if (authorBadge) viewer.entities.remove(authorBadge);
+      }
+    }
+  }
+
+  // --- Incident Photos (FR-4.3) ---
+  for (const photo of photos) {
+    if (photo.latitude === undefined || photo.longitude === undefined) continue;
+    const entity = viewer.entities.getOrCreateEntity(`incident:photo:${photo.id}`);
+    entity.position = new Cesium.ConstantPositionProperty(Cesium.Cartesian3.fromDegrees(photo.longitude, photo.latitude, 5));
+    if (!entity.billboard) {
+      entity.billboard = new Cesium.BillboardGraphics({
+        image: photo.dataUrl,
+        width: 24,
+        height: 24,
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      });
+      entity.label = new Cesium.LabelGraphics({
+        text: '📷',
+        font: '16px Inter, sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: Cesium.VerticalOrigin.TOP,
+        pixelOffset: new Cesium.Cartesian2(0, -20),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      });
+    } else {
+      entity.billboard!.image = new Cesium.ConstantProperty(photo.dataUrl);
+    }
+    entity.billboard!.color = new Cesium.ConstantProperty(Cesium.Color.WHITE);
+  }
+
+  // Clean up removed photos
+  const activePhotoIds = new Set(photos.filter(p => p.latitude !== undefined && p.longitude !== undefined).map(p => p.id));
+  for (const entity of viewer.entities.values.slice()) {
+    const id = String(entity.id);
+    if (id.startsWith('incident:photo:')) {
+      const photoId = id.replace('incident:photo:', '');
+      if (!activePhotoIds.has(photoId)) {
+        viewer.entities.remove(entity);
+      }
+    }
+  }
+
   // --- Participant entities (FR-2.2) ---
-  const now = Date.now();
+  const now = currentNow;
   for (const p of participants) {
     if (p.latitude === undefined || p.longitude === undefined) continue;
     const entity = viewer.entities.getOrCreateEntity(`participant:${p.participantId}`);
@@ -421,7 +532,7 @@ function buildIncidentStateSnapshot(
   now: number
 ) {
   const { devices, data, timestamps, selectedDeviceId, getDroneFreshness } = telemetryState;
-  const { participants, incidentArea } = incidentState;
+  const { participants, incidentArea, markers, photos, messages } = incidentState;
 
   // Known telemetry keys (from protocol)
   const KNOWN_TELEMETRY_KEYS = [
@@ -510,12 +621,53 @@ function buildIncidentStateSnapshot(
     };
   }
 
+  // Markers snapshot (FR-4.1)
+  const markersSnapshot = markers.map((m) => {
+    const author = participants.find(p => p.participantId === m.authorId);
+    return {
+      id: m.id,
+      label: m.label,
+      position: { lon: m.coordinates[0], lat: m.coordinates[1] },
+      authorId: m.authorId,
+      authorName: author?.name ?? 'Unknown',
+      createdAt: m.createdAt,
+      freshness: computeFreshness(m.createdAt, now),
+    };
+  });
+
+  // Photos snapshot (FR-4.3)
+  const photosSnapshot = photos.map((p) => ({
+    id: p.id,
+    dataUrl: p.dataUrl,
+    position: p.latitude !== undefined && p.longitude !== undefined ? { lat: p.latitude, lon: p.longitude } : undefined,
+    authorId: p.authorId,
+    createdAt: p.createdAt,
+    freshness: computeFreshness(p.createdAt, now),
+  }));
+
+  // Messages snapshot (FR-4.2)
+  const messagesSnapshot = messages.map((m) => {
+    const author = participants.find(p => p.participantId === m.authorId);
+    return {
+      id: m.id,
+      text: m.text,
+      recipient: m.recipient,
+      authorId: m.authorId,
+      authorName: author?.name ?? 'Unknown',
+      createdAt: m.createdAt,
+      freshness: computeFreshness(m.createdAt, now),
+    };
+  });
+
   return {
     timestamp: now,
     selectedDroneId: selectedDeviceId,
     drones,
     participants: participantsSnapshot,
     area: areaSnapshot,
+    markers: markersSnapshot,
+    photos: photosSnapshot,
+    messages: messagesSnapshot,
   };
 }
 

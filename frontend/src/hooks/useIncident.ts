@@ -6,10 +6,17 @@ import {
   INCIDENT_SOCKET_EVENTS,
   type Participant,
   type IncidentEvent,
+  // Feature 4
+  type IncidentMarker,
+  type IncidentMessage,
+  type IncidentPhoto,
+  type MessageAck,
 } from '@cockpit/protocol';
 
 export function useIncidentSocket(): void {
-  const { token, sessionKey, ownerKey, setSocketConnected, setIncident, updateParticipant, addEvent, setStatus, setIncidentArea, updateParticipantLocation } = useIncidentStore();
+  const { token, sessionKey, ownerKey, setSocketConnected, setIncident, updateParticipant, addEvent, setStatus, setIncidentArea, updateParticipantLocation,
+    // Feature 4 actions
+    addMarker, removeMarker, setMarkers, addMessage, addMessageAck, setMessages, addPhoto, setPhotos, setMessageAcks } = useIncidentStore();
   // Use refs for values that shouldn't trigger reconnection
   const participantsRef = useRef<Participant[]>([]);
   const ownerIdRef = useRef<string | null>(null);
@@ -186,8 +193,13 @@ export function useIncidentSocket(): void {
       serverNow: number;
       incidentArea: { type: 'Point' | 'LineString' | 'Polygon'; coordinates: number[][]; label?: string; updatedAt: number; updateId?: string } | null;
       participants: Array<Participant & { latitude?: number; longitude?: number; locationAccuracy?: number; locationSharing?: boolean; locationUpdateId?: string; locationLastUpdated?: number }>;
+      // Feature 4
+      markers: IncidentMarker[];
+      messages: IncidentMessage[];
+      photos: IncidentPhoto[];
+      messageAcks: Record<string, MessageAck[]>;
     }) => {
-      console.log('[incident] incident snapshot received:', { participantCount: data.participants.length, hasArea: !!data.incidentArea, serverNow: data.serverNow });
+      console.log('[incident] incident snapshot received:', { participantCount: data.participants.length, hasArea: !!data.incidentArea, markersCount: data.markers?.length, messagesCount: data.messages?.length, photosCount: data.photos?.length, serverNow: data.serverNow });
 
       // Store server time offset for elapsed computation (optional - we use server-provided createdAt/endedAt)
       // Could store: setServerTimeOffset(data.serverNow - Date.now())
@@ -211,6 +223,78 @@ export function useIncidentSocket(): void {
         // Also update basic participant info (connected status, etc.)
         updateParticipant(p);
       }
+
+      // Feature 4: Hydrate markers, messages, photos, messageAcks
+      if (data.markers) setMarkers(data.markers);
+      if (data.messages) setMessages(data.messages);
+      if (data.photos) setPhotos(data.photos);
+      if (data.messageAcks) setMessageAcks(data.messageAcks);
+    });
+
+    // Feature 4: Marker events
+    socket.on(INCIDENT_SOCKET_EVENTS.MARKER_ADDED, (marker: IncidentMarker) => {
+      console.log('[incident] marker added:', marker.id);
+      addMarker(marker);
+      addEvent({
+        type: 'marker:added',
+        participantId: marker.authorId,
+        participantName: marker.authorName,
+        timestamp: marker.createdAt,
+        markerId: marker.id,
+      });
+    });
+
+    socket.on(INCIDENT_SOCKET_EVENTS.MARKER_REMOVED, (data: { markerId: string; authorId: string }) => {
+      console.log('[incident] marker removed:', data.markerId);
+      removeMarker(data.markerId);
+      // Note: event already logged on server, but we add locally for UI consistency
+      const p = participantsRef.current.find((p) => p.participantId === data.authorId);
+      addEvent({
+        type: 'marker:removed',
+        participantId: data.authorId,
+        participantName: p?.name ?? 'unknown',
+        timestamp: Date.now(),
+        markerId: data.markerId,
+      });
+    });
+
+    // Feature 4: Message events
+    socket.on(INCIDENT_SOCKET_EVENTS.MESSAGE_SENT, (message: IncidentMessage) => {
+      console.log('[incident] message sent:', message.id);
+      addMessage(message);
+      addEvent({
+        type: 'message:sent',
+        participantId: message.authorId,
+        participantName: message.authorName,
+        timestamp: message.createdAt,
+        messageId: message.id,
+      });
+    });
+
+    socket.on(INCIDENT_SOCKET_EVENTS.MESSAGE_ACK, (ack: MessageAck) => {
+      console.log('[incident] message ack:', ack.messageId, ack.type);
+      addMessageAck(ack.messageId, ack);
+      addEvent({
+        type: 'message:ack',
+        participantId: ack.participantId,
+        participantName: ack.participantName,
+        timestamp: ack.timestamp,
+        messageId: ack.messageId,
+        ackType: ack.type,
+      });
+    });
+
+    // Feature 4: Photo events
+    socket.on(INCIDENT_SOCKET_EVENTS.PHOTO_ADDED, (photo: IncidentPhoto) => {
+      console.log('[incident] photo added:', photo.id);
+      addPhoto(photo);
+      addEvent({
+        type: 'photo:added',
+        participantId: photo.authorId,
+        participantName: photo.authorName,
+        timestamp: photo.createdAt,
+        photoId: photo.id,
+      });
     });
 
     socket.on(INCIDENT_SOCKET_EVENTS.ERROR, (error: { code: string; message: string }) => {
@@ -228,7 +312,9 @@ export function useIncidentSocket(): void {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [token, sessionKey, ownerKey, setSocketConnected, setIncident, updateParticipant, addEvent, setStatus]);
+  }, [token, sessionKey, ownerKey, setSocketConnected, setIncident, updateParticipant, addEvent, setStatus, setIncidentArea, updateParticipantLocation,
+    // Feature 4
+    addMarker, removeMarker, setMarkers, addMessage, addMessageAck, setMessages, addPhoto, setPhotos, setMessageAcks]);
 }
 
 // Hook for joining an incident

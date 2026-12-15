@@ -1,6 +1,50 @@
 import { create } from 'zustand';
 import type { Participant, IncidentEvent } from '@cockpit/protocol';
 
+// Feature 4 types (also in protocol, but keeping local for store)
+export interface IncidentMarker {
+  id: string;
+  type: 'Point';
+  coordinates: [number, number];
+  label: string;
+  authorId: string;
+  authorName: string;
+  createdAt: number;
+  updateId: string;
+}
+
+export type MessageRecipient = 'all' | string;
+export interface IncidentMessage {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  recipient: MessageRecipient;
+  createdAt: number;
+  updateId: string;
+}
+
+export interface MessageAck {
+  messageId: string;
+  participantId: string;
+  participantName: string;
+  type: 'delivered' | 'seen';
+  timestamp: number;
+}
+
+export interface IncidentPhoto {
+  id: string;
+  authorId: string;
+  authorName: string;
+  dataUrl: string;
+  thumbnailUrl: string;
+  latitude?: number;
+  longitude?: number;
+  label?: string;
+  createdAt: number;
+  updateId: string;
+}
+
 export interface IncidentArea {
   type: 'Point' | 'LineString' | 'Polygon';
   coordinates: number[][];
@@ -34,6 +78,12 @@ export interface IncidentState {
   // Connection state
   socketConnected: boolean;
 
+  // Feature 4: Markers, Messages, Photos
+  markers: IncidentMarker[];
+  messages: IncidentMessage[];
+  photos: IncidentPhoto[];
+  messageAcks: Record<string, MessageAck[]>; // messageId -> acks[]
+
   // Actions
   setToken: (token: string) => void;
   setIncident: (incident: {
@@ -46,6 +96,11 @@ export interface IncidentState {
     endedAt?: number;
     incidentArea?: IncidentArea;
     locationUpdateIntervalMs?: number;
+    // Feature 4
+    markers?: IncidentMarker[];
+    messages?: IncidentMessage[];
+    photos?: IncidentPhoto[];
+    messageAcks?: Record<string, MessageAck[]>;
   }) => void;
   setCurrentUser: (user: { participantId: string; sessionKey: string; ownerKey?: string }) => void;
   clearCurrentUser: () => void;
@@ -60,6 +115,16 @@ export interface IncidentState {
   updateParticipantLocation: (participantId: string, latitude: number, longitude: number, accuracy: number, timestamp: number, updateId?: string) => void;
   setLocationSharing: (participantId: string, sharing: boolean) => void;
   setLocationUpdateInterval: (intervalMs: number) => void;
+  // Feature 4 actions
+  addMarker: (marker: IncidentMarker) => void;
+  removeMarker: (markerId: string) => void;
+  setMarkers: (markers: IncidentMarker[]) => void;
+  addMessage: (message: IncidentMessage) => void;
+  addMessageAck: (messageId: string, ack: MessageAck) => void;
+  setMessages: (messages: IncidentMessage[]) => void;
+  addPhoto: (photo: IncidentPhoto) => void;
+  setPhotos: (photos: IncidentPhoto[]) => void;
+  setMessageAcks: (acks: Record<string, MessageAck[]>) => void;
   reset: () => void;
 }
 
@@ -102,6 +167,11 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
   participants: [],
   events: [],
   socketConnected: false,
+  // Feature 4
+  markers: [],
+  messages: [],
+  photos: [],
+  messageAcks: {},
 
   setIncident: (incident) => {
     set({
@@ -114,6 +184,11 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
       events: incident.events,
       incidentArea: incident.incidentArea ?? null,
       locationUpdateIntervalMs: incident.locationUpdateIntervalMs ?? 10000,
+      // Feature 4
+      markers: incident.markers ?? [],
+      messages: incident.messages ?? [],
+      photos: incident.photos ?? [],
+      messageAcks: incident.messageAcks ?? {},
     });
 
     // If we have a participantId, check if we're the owner
@@ -210,6 +285,48 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
     set({ locationUpdateIntervalMs: intervalMs });
   },
 
+  // Feature 4 actions
+  addMarker: (marker) => {
+    set((state) => ({
+      markers: [...state.markers, marker],
+    }));
+  },
+
+  removeMarker: (markerId) => {
+    set((state) => ({
+      markers: state.markers.filter((m) => m.id !== markerId),
+    }));
+  },
+
+  setMarkers: (markers) => set({ markers }),
+
+  addMessage: (message) => {
+    set((state) => ({
+      messages: [...state.messages, message],
+    }));
+  },
+
+  addMessageAck: (messageId, ack) => {
+    set((state) => ({
+      messageAcks: {
+        ...state.messageAcks,
+        [messageId]: [...(state.messageAcks[messageId] ?? []), ack],
+      },
+    }));
+  },
+
+  setMessages: (messages) => set({ messages }),
+
+  addPhoto: (photo) => {
+    set((state) => ({
+      photos: [...state.photos, photo],
+    }));
+  },
+
+  setPhotos: (photos) => set({ photos }),
+
+  setMessageAcks: (messageAcks) => set({ messageAcks }),
+
   reset: () => {
     set({
       token: null,
@@ -226,6 +343,11 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
       participants: [],
       events: [],
       socketConnected: false,
+      // Feature 4
+      markers: [],
+      messages: [],
+      photos: [],
+      messageAcks: {},
     });
     // Don't clear localStorage on reset - user may want to rejoin
   },

@@ -12,6 +12,9 @@ import { ParticipantList } from '../components/ParticipantList';
 import { DronePanel } from '../components/DronePanel';
 import { JoinDialog } from '../components/JoinDialog';
 import { CesiumMap } from '../components/CesiumMap';
+import { MarkerTool } from '../components/MarkerTool';
+import { ChatPanel } from '../components/ChatPanel';
+import { PhotoTool } from '../components/PhotoTool';
 
 export function IncidentPage(): JSX.Element {
   const { token } = useParams<{ token?: string }>();
@@ -229,6 +232,9 @@ export function IncidentPage(): JSX.Element {
         <aside className="incident-sidebar">
           <ParticipantList />
           <DronePanel />
+          <MarkerTool participantId={participantId} />
+          <ChatPanel participantId={participantId} />
+          <PhotoTool participantId={participantId} />
         </aside>
       </div>
       <JoinDialog />

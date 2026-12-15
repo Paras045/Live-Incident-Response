@@ -231,15 +231,73 @@ export type IncidentEventType =
   | 'location:started'
   | 'location:updated'
   | 'location:stopped'
-  | 'area:updated';
+  | 'area:updated'
+  // Feature 4: Markers + Photos + Chat
+  | 'marker:added'
+  | 'marker:removed'
+  | 'message:sent'
+  | 'message:ack'
+  | 'photo:added';
 
 export type ParticipantRole = 'owner' | 'participant';
+
+// Feature 4: Marker (point only)
+export interface IncidentMarker {
+  id: string;
+  type: 'Point';
+  coordinates: [number, number]; // [lon, lat]
+  label: string;
+  authorId: string;
+  authorName: string;
+  createdAt: number;
+  updateId: string;
+}
+
+// Feature 4: Message
+export type MessageRecipient = 'all' | string; // 'all' or participantId
+export interface IncidentMessage {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  recipient: MessageRecipient;
+  createdAt: number;
+  updateId: string;
+}
+
+// Feature 4: Message Acknowledgement
+export interface MessageAck {
+  messageId: string;
+  participantId: string;
+  participantName: string;
+  type: 'delivered' | 'seen';
+  timestamp: number;
+}
+
+// Feature 4: Photo (compressed base64 dataUrl)
+export interface IncidentPhoto {
+  id: string;
+  authorId: string;
+  authorName: string;
+  dataUrl: string;
+  thumbnailUrl: string;
+  latitude?: number;
+  longitude?: number;
+  label?: string;
+  createdAt: number;
+  updateId: string;
+}
 
 export interface IncidentEvent {
   type: IncidentEventType;
   participantId: string;
   participantName: string;
   timestamp: number;
+  // Feature 4 payloads
+  markerId?: string;
+  messageId?: string;
+  ackType?: 'delivered' | 'seen';
+  photoId?: string;
 }
 
 export interface Participant {
@@ -280,6 +338,11 @@ export interface Incident {
     updatedAt?: number;       // server time
     updateId?: string;        // for idempotency
   };
+  // Feature 4: Markers, Messages, Photos
+  markers: Map<string, IncidentMarker>;        // keyed by marker id
+  messages: Map<string, IncidentMessage>;      // keyed by message id
+  photos: Map<string, IncidentPhoto>;          // keyed by photo id
+  messageAcks: Map<string, MessageAck[]>;      // keyed by message id -> acks[]
   // Config
   locationUpdateIntervalMs?: number; // default 10000, test 1000
 }
@@ -316,6 +379,11 @@ export interface GetIncidentResponse {
   events: IncidentEvent[];
   createdAt: number;
   endedAt?: number;
+  // Feature 4
+  markers?: IncidentMarker[];
+  messages?: IncidentMessage[];
+  photos?: IncidentPhoto[];
+  messageAcks?: Record<string, MessageAck[]>;
 }
 
 export interface EndIncidentRequest {
@@ -347,6 +415,12 @@ export const INCIDENT_SOCKET_EVENTS = {
   INCIDENT_AREA: 'incident:area',
   INCIDENT_SNAPSHOT: 'incident:snapshot',
   ERROR: 'error',
+  // Feature 4
+  MARKER_ADDED: 'marker:added',
+  MARKER_REMOVED: 'marker:removed',
+  MESSAGE_SENT: 'message:sent',
+  MESSAGE_ACK: 'message:ack',
+  PHOTO_ADDED: 'photo:added',
 } as const;
 
 export type IncidentSocketEvent =
@@ -362,8 +436,18 @@ export type IncidentSocketEvent =
       serverNow: number;
       incidentArea: { type: 'Point' | 'LineString' | 'Polygon'; coordinates: number[][]; label?: string; updatedAt: number; updateId?: string } | null;
       participants: Array<Participant & { latitude?: number; longitude?: number; locationAccuracy?: number; locationSharing?: boolean; locationUpdateId?: string; locationLastUpdated?: number }>;
+      markers: IncidentMarker[];
+      messages: IncidentMessage[];
+      photos: IncidentPhoto[];
+      messageAcks: Record<string, MessageAck[]>;
     } }
-  | { event: typeof INCIDENT_SOCKET_EVENTS.ERROR; data: { code: string; message: string } };
+  | { event: typeof INCIDENT_SOCKET_EVENTS.ERROR; data: { code: string; message: string } }
+  // Feature 4
+  | { event: typeof INCIDENT_SOCKET_EVENTS.MARKER_ADDED; data: IncidentMarker }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.MARKER_REMOVED; data: { markerId: string; authorId: string } }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.MESSAGE_SENT; data: IncidentMessage }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.MESSAGE_ACK; data: MessageAck }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.PHOTO_ADDED; data: IncidentPhoto };
 
 // ===== Freshness (NFR 8.1) =====
 // Single threshold config used for both participants and drones.
