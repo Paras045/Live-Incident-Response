@@ -5,7 +5,7 @@ import type { DeviceInfo } from '@cockpit/protocol';
 import { config, type MapTerrain, type MapTiles } from '../config';
 import { useTelemetryStore, type TelemetryState } from '../store/telemetry.store';
 import { useIncidentStore } from '../store/incident.store';
-import { computeParticipantFreshness, type FreshnessState } from '@cockpit/protocol';
+import { computeParticipantFreshness, computeDroneFreshness, computeFreshness, type FreshnessState, FRESHNESS_THRESHOLDS } from '@cockpit/protocol';
 import { TESTIDS } from '../testids';
 
 // Export viewer ref for AreaTool
@@ -414,6 +414,111 @@ function setView(viewer: Cesium.Viewer, view: MapView): void {
   });
 }
 
+/** Build serializable snapshot for test hook window.__incidentState */
+function buildIncidentStateSnapshot(
+  telemetryState: TelemetryState,
+  incidentState: ReturnType<typeof useIncidentStore.getState>,
+  now: number
+) {
+  const { devices, data, timestamps, selectedDeviceId, getDroneFreshness } = telemetryState;
+  const { participants, incidentArea } = incidentState;
+
+  // Known telemetry keys (from protocol)
+  const KNOWN_TELEMETRY_KEYS = [
+    'heartbeat',
+    'global_position',
+    'attitude',
+    'battery',
+    'flight_status',
+    'video',
+    'alerts',
+    'dock',
+  ];
+
+  const drones = devices
+    .filter((d) => d.type === 'drone')
+    .map((d) => {
+      const droneId = d.id;
+      const droneData = data[droneId];
+      const ts = timestamps[droneId] ?? {};
+      const battery = droneData?.battery as { percent?: number } | undefined;
+      const flightStatus = droneData?.flight_status as { flight_status?: string } | undefined;
+      const position = droneData?.global_position as {
+        position?: { latitude: number; longitude: number; height: number; elevation: number };
+        timestamp?: number;
+      } | undefined;
+
+      // Telemetry freshness (from latest telemetry attribute)
+      const telemetryFreshness = getDroneFreshness(droneId);
+
+      // Video freshness - prefer live video state tracked by DronePanel, else fallback
+      const videoPayload = droneData?.video as { enabled?: boolean; url?: string | null } | undefined;
+      const storedVideoFreshness = telemetryState.videoFreshness[droneId];
+      let videoFreshness: FreshnessState = 'Unavailable';
+      if (videoPayload?.enabled && videoPayload?.url) {
+        videoFreshness = storedVideoFreshness ?? (telemetryFreshness === 'Live' ? 'Live' : telemetryFreshness);
+      }
+
+      // Age in seconds (from global_position timestamp or latest telemetry)
+      const latestTs = position?.timestamp ?? ts.global_position ?? ts.heartbeat ?? ts.battery ?? ts.flight_status;
+      const ageSeconds = latestTs ? (now - latestTs) / 1000 : null;
+
+      // Unknown fields shown in panel
+      const unknownFields = droneData ? Object.keys(droneData).filter((k) => !KNOWN_TELEMETRY_KEYS.includes(k)) : [];
+
+      return {
+        id: droneId,
+        label: d.name,
+        position: position?.position
+          ? { lat: position.position.latitude, lon: position.position.longitude, height: position.position.height }
+          : { lat: 0, lon: 0, height: 0 },
+        freshness: telemetryFreshness,
+        ageSeconds: ageSeconds ?? null,
+        // Panel displayed values:
+        batteryPercent: battery?.percent ?? null,
+        flightStatus: flightStatus?.flight_status ?? null,
+        videoFreshness,
+        unknownTelemetryFields: unknownFields,
+      };
+    });
+
+  const participantsSnapshot = participants
+    .filter((p) => p.latitude !== undefined && p.longitude !== undefined)
+    .map((p) => {
+      const freshness = computeParticipantFreshness(p.locationTimestamp, now);
+      const ageSeconds = p.locationTimestamp ? (now - p.locationTimestamp) / 1000 : null;
+      return {
+        id: p.participantId,
+        label: p.name,
+        position: { lat: p.latitude!, lon: p.longitude! },
+        freshness,
+        ageSeconds: ageSeconds ?? null,
+      };
+    });
+
+  let areaSnapshot = null;
+  if (incidentArea) {
+    const ageSeconds = incidentArea.updatedAt ? (now - incidentArea.updatedAt) / 1000 : null;
+    // Area freshness based on updatedAt
+    const freshness = incidentArea.updatedAt ? computeFreshness(incidentArea.updatedAt, now) : 'Unavailable';
+    areaSnapshot = {
+      type: incidentArea.type,
+      coordinates: incidentArea.coordinates,
+      label: incidentArea.label,
+      freshness,
+      ageSeconds: ageSeconds ?? null,
+    };
+  }
+
+  return {
+    timestamp: now,
+    selectedDroneId: selectedDeviceId,
+    drones,
+    participants: participantsSnapshot,
+    area: areaSnapshot,
+  };
+}
+
 export function CesiumMap() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [view, setViewState] = useState<MapView>('3d');
@@ -471,6 +576,13 @@ export function CesiumMap() {
         if (viewerInstance && !viewerInstance.isDestroyed()) {
           syncEntities(viewerInstance, useTelemetryStore.getState(), flownHome, ground);
           panToDevice(viewerInstance, useTelemetryStore.getState(), lastPanSeq, ground);
+
+          // Expose test hook: window.__incidentState
+          const telemetryState = useTelemetryStore.getState();
+          const incidentState = useIncidentStore.getState();
+          const now = incidentState.socketConnected ? Date.now() : telemetryState.serverNow;
+          const snapshot = buildIncidentStateSnapshot(telemetryState, incidentState, now);
+          window.__incidentState = snapshot;
         }
       };
       doSync();

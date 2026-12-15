@@ -1,5 +1,5 @@
 import { DEVICES_TOPIC, topic } from '@cockpit/protocol';
-import type { AddDroneRequest, Command, CommandAck, DeviceInfo, PublishMessage, SimSnapshot } from '@cockpit/protocol';
+import type { AddDroneRequest, Command, CommandAck, DeviceInfo, PublishMessage, SimSnapshot, TelemetryAttribute } from '@cockpit/protocol';
 import { Dock, type Wind } from './dock.js';
 import { Drone } from './drone.js';
 import { destination } from './geo.js';
@@ -122,6 +122,17 @@ export class World {
     const drones: SimSnapshot['drones'] = {};
     for (const d of this.drones.values()) drones[d.id] = d.snapshot();
     return { running: this.running, speed: this.speed, tick: this.tick, drones };
+  }
+
+  /** Publish arbitrary telemetry for a device (used for testing FR-3.3 dynamic fields). */
+  publishTelemetry(deviceId: string, attribute: TelemetryAttribute, payload: unknown): PublishMessage[] {
+    const drone = this.drones.get(deviceId);
+    const dock = this.docks.get(deviceId);
+    if (!drone && !dock) return [];
+    return [{
+      topic: topic(this.opts.orgId, deviceId, attribute),
+      payload,
+    }];
   }
 
   step(): PublishMessage[] {

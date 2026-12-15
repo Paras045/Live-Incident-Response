@@ -9,6 +9,7 @@ import { socketClient } from '../socket/socket-client';
 import { config } from '../config';
 import { IncidentHeader } from '../components/IncidentHeader';
 import { ParticipantList } from '../components/ParticipantList';
+import { DronePanel } from '../components/DronePanel';
 import { JoinDialog } from '../components/JoinDialog';
 import { CesiumMap } from '../components/CesiumMap';
 
@@ -44,6 +45,10 @@ export function IncidentPage(): JSX.Element {
   const setDevices = useTelemetryStore((s) => s.setDevices);
   useEffect(() => {
     if (!token) return;
+    useTelemetryStore.getState().setServerNow(Date.now());
+    const tickTimer = setInterval(() => {
+      useTelemetryStore.getState().setServerNow(Date.now());
+    }, 1000);
     socketClient.connect(config.apiUrl, config.orgId);
     const unsubscribe = socketClient.subscribe('devices', (payload) => {
       if (Array.isArray(payload)) setDevices(payload as import('@cockpit/protocol').DeviceInfo[]);
@@ -54,6 +59,7 @@ export function IncidentPage(): JSX.Element {
       })
       .catch(() => undefined);
     return () => {
+      clearInterval(tickTimer);
       unsubscribe();
       socketClient.disconnect();
     };
@@ -222,6 +228,7 @@ export function IncidentPage(): JSX.Element {
         <CesiumMap />
         <aside className="incident-sidebar">
           <ParticipantList />
+          <DronePanel />
         </aside>
       </div>
       <JoinDialog />

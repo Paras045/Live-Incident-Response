@@ -379,6 +379,8 @@ export const FRESHNESS_THRESHOLDS = {
   // >= 60s = Disconnected, no data = Unavailable
 } as const;
 
+export const LOW_BATTERY_THRESHOLD = 20; // percent
+
 export interface FreshnessThresholds {
   live: number;
   delayed: number;

@@ -1,9 +1,11 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Server as SocketIOServer } from 'socket.io';
-import { CLIENT_EVENTS, SIM_EVENTS } from '@cockpit/protocol';
+import { CLIENT_EVENTS, DOCK_ATTRIBUTES, DRONE_ATTRIBUTES, parseTopic, SIM_EVENTS } from '@cockpit/protocol';
 import type { Command, CommandAck, PublishMessage } from '@cockpit/protocol';
 import type { RetainedStore } from './retained.js';
 import type { FaultController } from '../control/faults.js';
+
+const KNOWN_TELEMETRY_ATTRS = new Set<string>([...DRONE_ATTRIBUTES, ...DOCK_ATTRIBUTES]);
 
 export interface SocketDeps {
   simSharedSecret: string;
@@ -32,11 +34,31 @@ export function createSocketServer(httpServer: HttpServer, corsOrigin: string[])
 export function attachMainNamespace(io: SocketIOServer, deps: SocketDeps): SocketHub {
   const faults = () => deps.faults?.();
 
+  const retainedWildcard = new Map<string, Map<string, unknown>>();
+
   const publish = (msg: PublishMessage) => {
     const f = faults();
     if (f?.shouldDrop(msg.topic)) return;
     if (!msg.topic.endsWith('/alerts')) deps.retained.set(msg.topic, msg.payload);
-    const emit = () => io.of('/').to(msg.topic).emit(msg.topic, msg.payload);
+    const parsed = parseTopic(msg.topic);
+    const wildcardTopic =
+      parsed && !KNOWN_TELEMETRY_ATTRS.has(parsed.attribute)
+        ? `${parsed.orgId}/${parsed.deviceId}/telemetry/*`
+        : null;
+    if (wildcardTopic && parsed) {
+      let attrs = retainedWildcard.get(wildcardTopic);
+      if (!attrs) {
+        attrs = new Map();
+        retainedWildcard.set(wildcardTopic, attrs);
+      }
+      attrs.set(parsed.attribute, msg.payload);
+    }
+    const emit = () => {
+      io.of('/').to(msg.topic).emit(msg.topic, msg.payload);
+      if (wildcardTopic && parsed) {
+        io.of('/').to(wildcardTopic).emit(wildcardTopic, { attribute: parsed.attribute, payload: msg.payload });
+      }
+    };
     const delay = f?.delayFor() ?? 0;
     if (delay > 0) setTimeout(emit, delay);
     else emit();
@@ -53,6 +75,12 @@ export function attachMainNamespace(io: SocketIOServer, deps: SocketDeps): Socke
       socket.join(topic);
       const last = deps.retained.get(topic);
       if (last !== undefined) socket.emit(topic, last);
+      const wildcardEntries = retainedWildcard.get(topic);
+      if (wildcardEntries) {
+        for (const [attribute, payload] of wildcardEntries) {
+          socket.emit(topic, { attribute, payload });
+        }
+      }
     });
 
     socket.on(CLIENT_EVENTS.UNSUBSCRIBE, ({ topic }: { topic: string }) => {

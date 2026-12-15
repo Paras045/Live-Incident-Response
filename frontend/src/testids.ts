@@ -20,3 +20,21 @@ export const TESTIDS = {
 } as const;
 
 export const deviceRowTestId = (id: string) => `device-row-${id}`;
+
+export const DRONE_TESTIDS = {
+  panel: 'drone-panel',
+  selector: 'drone-selector',
+  name: 'drone-name',
+  state: 'drone-state',
+  battery: 'drone-battery',
+  batteryWarning: 'drone-battery-warning',
+  position: 'drone-position',
+  video: 'drone-video',
+  videoFreshness: 'drone-video-freshness',
+  freshnessBadge: 'drone-freshness-badge',
+  telemetryRow: (attr: string) => `drone-telemetry-${attr}`,
+  age: 'drone-age',
+  heading: 'drone-heading',
+  altitude: 'drone-altitude',
+  flightStatus: 'drone-flight-status',
+} as const;

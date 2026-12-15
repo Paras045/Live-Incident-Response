@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useTelemetryStore } from './telemetry.store';
+import { FRESHNESS_THRESHOLDS } from '@cockpit/protocol';
 
-const gp = (lat: number, lon: number) => ({
+const gp = (lat: number, lon: number, ts: number = 1) => ({
   position: { latitude: lat, longitude: lon, height: 10, elevation: 600, gps_satellites: 12 },
   speed: { horizontal: 5, vertical: 0 },
   home_position: { latitude: lat, longitude: lon, distance: 0 },
-  timestamp: 1,
+  timestamp: ts,
 });
 
 describe('telemetry store', () => {
@@ -57,5 +58,61 @@ describe('telemetry store', () => {
     expect(alerts[0].deviceId).toBe('drone-1');
     useTelemetryStore.getState().dismissAlert(alerts[0].id);
     expect(useTelemetryStore.getState().alerts).toHaveLength(19);
+  });
+
+  describe('freshness computation', () => {
+    const now = 1000000;
+    beforeEach(() => {
+      useTelemetryStore.getState().setServerNow(now);
+    });
+
+    it('returns Unavailable when no timestamp exists for attribute', () => {
+      useTelemetryStore.getState().setDevices([{ id: 'drone-1', type: 'drone', name: 'Drone 1' }]);
+      expect(useTelemetryStore.getState().getFreshness('drone-1', 'global_position')).toBe('Unavailable');
+    });
+
+    it('returns Live when age < 5s', () => {
+      useTelemetryStore.getState().setDevices([{ id: 'drone-1', type: 'drone', name: 'Drone 1' }]);
+      useTelemetryStore.getState().applyPayload('drone-1', 'global_position', gp(18, 73, now - 1000));
+      expect(useTelemetryStore.getState().getFreshness('drone-1', 'global_position')).toBe('Live');
+    });
+
+    it('returns Delayed when 5s <= age < 15s', () => {
+      useTelemetryStore.getState().setDevices([{ id: 'drone-1', type: 'drone', name: 'Drone 1' }]);
+      useTelemetryStore.getState().applyPayload('drone-1', 'global_position', gp(18, 73, now - 10000));
+      expect(useTelemetryStore.getState().getFreshness('drone-1', 'global_position')).toBe('Delayed');
+    });
+
+    it('returns Stale when 15s <= age < 60s', () => {
+      useTelemetryStore.getState().setDevices([{ id: 'drone-1', type: 'drone', name: 'Drone 1' }]);
+      useTelemetryStore.getState().applyPayload('drone-1', 'global_position', gp(18, 73, now - 30000));
+      expect(useTelemetryStore.getState().getFreshness('drone-1', 'global_position')).toBe('Stale');
+    });
+
+    it('returns Disconnected when age >= 60s', () => {
+      useTelemetryStore.getState().setDevices([{ id: 'drone-1', type: 'drone', name: 'Drone 1' }]);
+      useTelemetryStore.getState().applyPayload('drone-1', 'global_position', gp(18, 73, now - 70000));
+      expect(useTelemetryStore.getState().getFreshness('drone-1', 'global_position')).toBe('Disconnected');
+    });
+
+    it('getDroneFreshness uses latest telemetry attribute timestamp', () => {
+      useTelemetryStore.getState().setDevices([{ id: 'drone-1', type: 'drone', name: 'Drone 1' }]);
+      // Apply heartbeat (older) then global_position (newer)
+      useTelemetryStore.getState().applyPayload('drone-1', 'heartbeat', { device_heartbeat_timestamp: now - 20000 });
+      useTelemetryStore.getState().applyPayload('drone-1', 'global_position', gp(18, 73, now - 1000));
+      // Should use the newer global_position timestamp
+      expect(useTelemetryStore.getState().getDroneFreshness('drone-1')).toBe('Live');
+    });
+
+    it('getDroneFreshness returns Unavailable for unknown drone', () => {
+      expect(useTelemetryStore.getState().getDroneFreshness('unknown')).toBe('Unavailable');
+    });
+
+    it('uses custom serverNow from incident snapshot', () => {
+      useTelemetryStore.getState().setDevices([{ id: 'drone-1', type: 'drone', name: 'Drone 1' }]);
+      useTelemetryStore.getState().applyPayload('drone-1', 'global_position', gp(18, 73, 500000));
+      // serverNow is set to 1000000, so age is 500000ms = ~500s, should be Disconnected
+      expect(useTelemetryStore.getState().getFreshness('drone-1', 'global_position')).toBe('Disconnected');
+    });
   });
 });

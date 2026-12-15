@@ -14,6 +14,16 @@ export function useDeviceSubscriptions(devices: DeviceInfo[], orgId: string): vo
       for (const attr of attrs) {
         unsubs.push(socketClient.subscribe(topic(orgId, d.id, attr), (payload) => applyPayload(d.id, attr, payload)));
       }
+      // Subscribe to dynamic/unknown telemetry attributes for FR-3.3
+      const wildcard = `${orgId}/${d.id}/telemetry/*`;
+      unsubs.push(
+        socketClient.subscribe(wildcard, (msg) => {
+          if (msg && typeof msg === 'object' && 'attribute' in msg && 'payload' in msg) {
+            const { attribute, payload } = msg as { attribute: string; payload: unknown };
+            applyPayload(d.id, attribute as TelemetryAttribute, payload);
+          }
+        })
+      );
     }
     return () => {
       for (const u of unsubs) u();

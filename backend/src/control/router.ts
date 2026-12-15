@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { FAULT_KINDS } from '@cockpit/protocol';
-import type { AddDroneRequest, Command, FaultKind, FaultRequest, SimControl, VideoControl } from '@cockpit/protocol';
+import type { AddDroneRequest, Command, FaultKind, FaultRequest, SimControl, VideoControl, TelemetryAttribute } from '@cockpit/protocol';
 import type { FaultController } from './faults.js';
 import type { SimClient } from './sim-client.js';
 import type { VideoController } from './video.js';
@@ -62,6 +62,20 @@ export function controlRouter(sim: SimClient, video: VideoController, faults: Fa
         else await video.stop(d.id);
       }
       res.json({ ok: true, devices: targets.map((d) => ({ id: d.id, enabled: video.isEnabled(d.id) })) });
+    } catch (e) {
+      res.status(502).json({ error: (e as Error).message });
+    }
+  });
+
+  // Inject arbitrary telemetry for testing FR-3.3 (dynamic/unknown fields)
+  r.post('/telemetry', async (req, res) => {
+    const { deviceId, attribute, payload } = req.body as { deviceId: string; attribute: string; payload: unknown };
+    if (!deviceId || !attribute || payload === undefined) {
+      return res.status(400).json({ error: 'deviceId, attribute, and payload are required' });
+    }
+    try {
+      await sim.publishTelemetry(deviceId, attribute as TelemetryAttribute, payload);
+      res.json({ ok: true });
     } catch (e) {
       res.status(502).json({ error: (e as Error).message });
     }

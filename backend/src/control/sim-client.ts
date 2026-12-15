@@ -1,4 +1,5 @@
 import type { AddDroneRequest, Command, CommandAck, DeviceInfo, SimControl, SimSnapshot } from '@cockpit/protocol';
+import type { TelemetryAttribute } from '@cockpit/protocol';
 
 export class SimClient {
   constructor(private baseUrl: string) {}
@@ -36,6 +37,11 @@ export class SimClient {
 
   removeDrone(id: string): Promise<{ ok: boolean }> {
     return this.call('DELETE', `/drones/${encodeURIComponent(id)}`);
+  }
+
+  // Inject arbitrary telemetry for testing FR-3.3
+  publishTelemetry(deviceId: string, attribute: TelemetryAttribute, payload: unknown): Promise<{ ok: boolean }> {
+    return this.call('POST', '/telemetry', { deviceId, attribute, payload });
   }
 
   async reachable(): Promise<boolean> {

@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddDroneRequest, Command, SimControl } from '@cockpit/protocol';
+import type { AddDroneRequest, Command, SimControl, TelemetryAttribute, PublishMessage } from '@cockpit/protocol';
 import type { World } from './world.js';
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -23,7 +23,7 @@ function readJson(req: IncomingMessage): Promise<unknown> {
   });
 }
 
-export function createControlServer(world: World): Server {
+export function createControlServer(world: World, publisher?: { publish: (messages: PublishMessage[]) => void }): Server {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const route = `${req.method} ${url.pathname}`;
@@ -54,6 +54,16 @@ export function createControlServer(world: World): Server {
         case 'POST /drones': {
           const body = (await readJson(req)) as AddDroneRequest;
           return send(res, 200, world.addDrone(body));
+        }
+        case 'POST /telemetry': {
+          const body = (await readJson(req)) as { deviceId: string; attribute: TelemetryAttribute; payload: unknown };
+          if (!body.deviceId || !body.attribute || body.payload === undefined) {
+            return send(res, 400, { error: 'deviceId, attribute, and payload are required' });
+          }
+          const messages = world.publishTelemetry(body.deviceId, body.attribute, body.payload);
+          if (messages.length === 0) return send(res, 404, { error: 'unknown device' });
+          publisher?.publish(messages);
+          return send(res, 200, { ok: true, published: messages.length });
         }
         default: {
           const m = /^DELETE \/drones\/([^/]+)$/.exec(route);

@@ -1,26 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, forwardRef, type MutableRefObject } from 'react';
 import { useTelemetryStore } from '../store/telemetry.store';
 import { TESTIDS } from '../testids';
 import { playWhep, type WhepState } from './whep';
 
-export function VideoTile() {
+export const VideoTile = forwardRef<HTMLVideoElement, { testId?: string }>((props, ref) => {
   const selected = useTelemetryStore((s) => s.selectedDeviceId);
   const devices = useTelemetryStore((s) => s.devices);
   const device = devices.find((d) => d.id === selected);
   const droneId = device?.type === 'drone' ? device.id : device?.droneId;
   const video = useTelemetryStore((s) => (droneId ? s.data[droneId]?.video : undefined));
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const internalVideoRef = useRef<HTMLVideoElement | null>(null);
   const [state, setState] = useState<WhepState>('connecting');
 
   const enabled = video?.enabled === true && !!video.url;
 
   useEffect(() => {
-    const el = videoRef.current;
+    const el = internalVideoRef.current;
     if (!enabled || !el || !video?.url) return;
     return playWhep(video.url, el, setState);
   }, [enabled, video?.url]);
 
   const label = !enabled ? 'off' : state === 'playing' ? 'live' : state;
+
+  const setVideoRef = useCallback(
+    (node: HTMLVideoElement | null) => {
+      internalVideoRef.current = node;
+      if (typeof ref === 'function') {
+        ref(node);
+      } else if (ref) {
+        (ref as MutableRefObject<HTMLVideoElement | null>).current = node;
+      }
+    },
+    [ref]
+  );
 
   return (
     <div className="video-tile">
@@ -32,19 +44,21 @@ export function VideoTile() {
       </div>
       {enabled ? (
         <video
-          data-testid={TESTIDS.videoPlayer}
+          data-testid={props.testId ?? TESTIDS.videoPlayer}
           data-state={state}
-          ref={videoRef}
+          ref={setVideoRef}
           autoPlay
           muted
           playsInline
           className="video-player"
         />
       ) : (
-        <div className="video-placeholder" data-testid={TESTIDS.videoPlayer} data-state="off">
+        <div className="video-placeholder" data-testid={props.testId ?? TESTIDS.videoPlayer} data-state="off">
           Video off
         </div>
       )}
     </div>
   );
-}
+});
+
+VideoTile.displayName = 'VideoTile';

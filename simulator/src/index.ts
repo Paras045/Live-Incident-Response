@@ -14,7 +14,7 @@ const world = new World({
 });
 
 const publisher = new Publisher(config.backendUrl, config.simSharedSecret);
-const control = createControlServer(world);
+const control = createControlServer(world, publisher);
 
 control.listen(config.controlPort, () => {
   console.log(`[simulator] control API on :${config.controlPort}`);
