@@ -46,6 +46,7 @@ export function useIncidentSocket(): void {
       return;
     }
 
+    console.log('[incident] EFFECT RUN - token:', token, 'sessionKey:', sessionKey ? 'SET' : 'null', 'ownerKey:', ownerKey ? 'SET' : 'null');
     console.log('[incident] Connecting socket with auth:', { hasSessionKey: !!sessionKey, hasOwnerKey: !!ownerKey, token });
     // Connect to the incident-specific namespace
     const socket = io(`${config.apiUrl}/incident/${token}`, {

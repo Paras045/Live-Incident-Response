@@ -10,7 +10,14 @@ export function JoinDialog(): JSX.Element | null {
   const [joining, setJoining] = useState(false);
 
   // Don't show if already joined or no token or incident ended
-  if (!token || participantId || status === 'ended') return null;
+  // Early return AFTER all hooks to preserve hook call order
+  const shouldShow = token && !participantId && status !== 'ended';
+
+  useEffect(() => {
+    if (!shouldShow) return;
+    const input = document.querySelector('#join-name-input') as HTMLInputElement;
+    input?.focus();
+  }, [shouldShow]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,10 +41,7 @@ export function JoinDialog(): JSX.Element | null {
     }
   };
 
-  useEffect(() => {
-    const input = document.querySelector('#join-name-input') as HTMLInputElement;
-    input?.focus();
-  }, []);
+  if (!shouldShow) return null;
 
   return (
     <div className="join-dialog-overlay" role="dialog" aria-modal="true" aria-labelledby="join-dialog-title">

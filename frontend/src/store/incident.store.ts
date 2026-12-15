@@ -25,6 +25,7 @@ export interface IncidentState {
   socketConnected: boolean;
 
   // Actions
+  setToken: (token: string) => void;
   setIncident: (incident: {
     token: string;
     status: 'live' | 'ended';

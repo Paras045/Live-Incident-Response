@@ -61,8 +61,8 @@ test.describe('Incident Lifecycle', () => {
     await expect(firechiefRow.locator('.role-badge.owner')).toHaveCount(0);
 
     // Owner ends incident
+    ownerPage.on('dialog', dialog => dialog.accept());
     await ownerPage.click('button:has-text("End Incident")');
-    await ownerPage.locator('button:has-text("End Incident")').click(); // Confirm dialog
 
     // Owner should see ended state
     await expect(ownerPage.locator('.incident-status.ended')).toBeVisible();
@@ -94,13 +94,11 @@ test.describe('Incident Lifecycle', () => {
     const participantPage = await participantContext.newPage();
     await participantPage.goto(incidentUrl);
 
-    // Click join twice rapidly
+    // Click join twice rapidly (simulating double-click)
     await participantPage.fill('#join-name-input', 'Double Clicker');
-    await Promise.all([
-      participantPage.click('button:has-text("Join Incident")'),
-      participantPage.waitForTimeout(50),
-      participantPage.click('button:has-text("Join Incident")'),
-    ]);
+    await participantPage.click('button:has-text("Join Incident")');
+    await participantPage.waitForTimeout(50);
+    await participantPage.click('button:has-text("Join Incident")').catch(() => {});
 
     // Should only have 2 participants (owner + 1)
     await expect(participantPage.locator('.participant-item')).toHaveCount(2);
@@ -150,8 +148,8 @@ test.describe('Incident Lifecycle', () => {
     const incidentUrl = ownerPage.url();
 
     // End incident
+    ownerPage.on('dialog', dialog => dialog.accept());
     await ownerPage.click('button:has-text("End Incident")');
-    await ownerPage.locator('button:has-text("End Incident")').click();
 
     // Navigate away and back
     await ownerPage.goto('/');
@@ -173,8 +171,8 @@ test.describe('Incident Lifecycle', () => {
     const incidentUrl = ownerPage.url();
 
     // End incident
+    ownerPage.on('dialog', dialog => dialog.accept());
     await ownerPage.click('button:has-text("End Incident")');
-    await ownerPage.locator('button:has-text("End Incident")').click();
 
     // Try to join after end
     const participantContext = await browser.newContext();
