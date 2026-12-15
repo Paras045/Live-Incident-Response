@@ -6,6 +6,7 @@ import type {
   JoinIncidentRequest,
   JoinIncidentResponse,
   GetIncidentResponse,
+  GetIncidentHistoryResponse,
   EndIncidentRequest,
   EndIncidentResponse,
   LeaveIncidentRequest,
@@ -256,6 +257,74 @@ export function createIncidentRouter(io: SocketIOServer): ExpressRouter {
         messages,
         photos,
         messageAcks,
+      };
+      return response;
+    });
+  });
+
+  /** GET /api/incidents/:token/history - Get full incident history for review (ownerKey for ended, sessionKey/ownerKey for live) */
+  router.get('/:token/history', (req, res) => {
+    const { token } = req.params;
+    const sessionKey = getSessionKey(req);
+    const ownerKey = getOwnerKey(req);
+
+    proxy(res, () => {
+      const incident = incidentStore.get(token);
+      if (!incident) throw new Error('NOT_FOUND');
+
+      // For ended incidents, require ownerKey
+      if (incident.status === 'ended') {
+        if (!ownerKey || incident.ownerKey !== ownerKey) {
+          throw new Error('FORBIDDEN'); // ownerKey required for review
+        }
+      } else {
+        // For live incidents, require sessionKey or ownerKey
+        const authResult = incidentStore.getWithAuth(token, sessionKey, ownerKey);
+        if (!authResult) {
+          throw new Error('UNAUTHORIZED');
+        }
+      }
+
+      const participants: Participant[] = Array.from(incident.participants.values()).map((p) => ({
+        participantId: p.participantId,
+        name: p.name,
+        role: p.role,
+        sessionKey: p.sessionKey,
+        connected: p.connected,
+        joinedAt: p.joinedAt,
+        leftAt: p.leftAt,
+        lastConnectedAt: p.lastConnectedAt,
+        lastDisconnectedAt: p.lastDisconnectedAt,
+        latitude: p.latitude,
+        longitude: p.longitude,
+        locationAccuracy: p.locationAccuracy,
+        locationTimestamp: p.locationTimestamp,
+        locationSharing: p.locationSharing,
+        locationUpdateId: p.locationUpdateId,
+      }));
+
+      const markers: IncidentMarker[] = Array.from(incident.markers.values());
+      const messages: IncidentMessage[] = Array.from(incident.messages.values());
+      const photos: IncidentPhoto[] = Array.from(incident.photos.values());
+      const messageAcks: Record<string, MessageAck[]> = {};
+      for (const [messageId, acks] of incident.messageAcks.entries()) {
+        messageAcks[messageId] = acks;
+      }
+
+      const response: GetIncidentHistoryResponse = {
+        token: incident.token,
+        status: incident.status,
+        ownerId: incident.ownerId,
+        participants,
+        events: incident.events,
+        createdAt: incident.createdAt,
+        endedAt: incident.endedAt,
+        serverNow: Date.now(),
+        markers,
+        messages,
+        photos,
+        messageAcks,
+        incidentArea: incident.incidentArea ?? null,
       };
       return response;
     });

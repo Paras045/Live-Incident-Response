@@ -10,6 +10,7 @@ import type {
   JoinIncidentRequest,
   JoinIncidentResponse,
   GetIncidentResponse,
+  GetIncidentHistoryResponse,
   EndIncidentRequest,
   EndIncidentResponse,
   LeaveIncidentRequest,
@@ -20,6 +21,11 @@ import type {
   IncidentPhoto,
   MessageAck,
   MessageRecipient,
+  // Feature 5
+  DroneStateEvent,
+  DroneBatteryEvent,
+  SimulatorEvent,
+  ParticipantSilentEvent,
 } from '@cockpit/protocol';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 
@@ -35,6 +41,7 @@ export type {
   JoinIncidentRequest,
   JoinIncidentResponse,
   GetIncidentResponse,
+  GetIncidentHistoryResponse,
   EndIncidentRequest,
   EndIncidentResponse,
   LeaveIncidentRequest,
@@ -45,6 +52,11 @@ export type {
   IncidentPhoto,
   MessageAck,
   MessageRecipient,
+  // Feature 5
+  DroneStateEvent,
+  DroneBatteryEvent,
+  SimulatorEvent,
+  ParticipantSilentEvent,
 };
 
 export interface StoredParticipant extends Participant {

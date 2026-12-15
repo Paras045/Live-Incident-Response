@@ -84,6 +84,21 @@ export interface IncidentState {
   photos: IncidentPhoto[];
   messageAcks: Record<string, MessageAck[]>; // messageId -> acks[]
 
+  // Feature 5: History / Review
+  historyData: {
+    participants: Participant[];
+    events: IncidentEvent[];
+    markers: IncidentMarker[];
+    messages: IncidentMessage[];
+    photos: IncidentPhoto[];
+    messageAcks: Record<string, MessageAck[]>;
+    incidentArea: IncidentArea | null;
+    createdAt: number;
+    endedAt?: number;
+    serverNow: number;
+  } | null;
+  reviewMode: boolean;
+
   // Actions
   setToken: (token: string) => void;
   setIncident: (incident: {
@@ -125,6 +140,20 @@ export interface IncidentState {
   addPhoto: (photo: IncidentPhoto) => void;
   setPhotos: (photos: IncidentPhoto[]) => void;
   setMessageAcks: (acks: Record<string, MessageAck[]>) => void;
+  // Feature 5 actions
+  setHistoryData: (data: {
+    participants: Participant[];
+    events: IncidentEvent[];
+    markers: IncidentMarker[];
+    messages: IncidentMessage[];
+    photos: IncidentPhoto[];
+    messageAcks: Record<string, MessageAck[]>;
+    incidentArea: IncidentArea | null;
+    createdAt: number;
+    endedAt?: number;
+    serverNow: number;
+  }) => void;
+  setReviewMode: (enabled: boolean) => void;
   reset: () => void;
 }
 
@@ -172,6 +201,9 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
   messages: [],
   photos: [],
   messageAcks: {},
+  // Feature 5
+  historyData: null,
+  reviewMode: false,
 
   setIncident: (incident) => {
     set({
@@ -327,6 +359,10 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
 
   setMessageAcks: (messageAcks) => set({ messageAcks }),
 
+  // Feature 5 actions
+  setHistoryData: (data) => set({ historyData: data }),
+  setReviewMode: (enabled) => set({ reviewMode: enabled }),
+
   reset: () => {
     set({
       token: null,
@@ -348,6 +384,9 @@ export const useIncidentStore = create<IncidentState>((set, get) => ({
       messages: [],
       photos: [],
       messageAcks: {},
+      // Feature 5
+      historyData: null,
+      reviewMode: false,
     });
     // Don't clear localStorage on reset - user may want to rejoin
   },

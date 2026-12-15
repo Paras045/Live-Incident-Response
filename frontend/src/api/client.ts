@@ -106,7 +106,7 @@ export interface Participant {
 }
 
 export interface IncidentEvent {
-  type: 'joined' | 'left' | 'connected' | 'disconnected' | 'ended' | 'location:started' | 'location:updated' | 'location:stopped' | 'area:updated' | 'marker:added' | 'marker:removed' | 'message:sent' | 'message:ack' | 'photo:added';
+  type: 'joined' | 'left' | 'connected' | 'disconnected' | 'ended' | 'location:started' | 'location:updated' | 'location:stopped' | 'area:updated' | 'marker:added' | 'marker:removed' | 'message:sent' | 'message:ack' | 'photo:added' | 'drone:state' | 'drone:battery' | 'drone:telemetry' | 'simulator:event' | 'participant:silent';
   participantId: string;
   participantName: string;
   timestamp: number;
@@ -115,6 +115,17 @@ export interface IncidentEvent {
   messageId?: string;
   ackType?: 'delivered' | 'seen';
   photoId?: string;
+  // Feature 5 payloads
+  droneId?: string;
+  flightStatus?: 'standby' | 'taking_off' | 'in_flight' | 'landing';
+  battery?: number;
+  latitude?: number;
+  longitude?: number;
+  height?: number;
+  heading?: number;
+  simulatorEvent?: 'started' | 'stopped' | 'reset' | 'speed_changed';
+  speed?: number;
+  lastUpdateAgeMs?: number;
 }
 
 export interface IncidentArea {
@@ -384,6 +395,34 @@ export async function addPhoto(
   return apiFetch<AddPhotoResponse>(`/api/incidents/${token}/photo`, {
     method: 'POST',
     body: { dataUrl, thumbnailUrl, latitude, longitude, label, updateId },
+    sessionKey,
+  });
+}
+
+// Feature 5: History API
+export interface GetIncidentHistoryResponse {
+  token: string;
+  status: 'live' | 'ended';
+  ownerId: string;
+  participants: Participant[];
+  events: IncidentEvent[];
+  createdAt: number;
+  endedAt?: number;
+  serverNow: number;
+  markers: IncidentMarker[];
+  messages: IncidentMessage[];
+  photos: IncidentPhoto[];
+  messageAcks: Record<string, MessageAck[]>;
+  incidentArea: IncidentArea | null;
+}
+
+export async function getIncidentHistory(
+  token: string,
+  ownerKey?: string,
+  sessionKey?: string
+): Promise<GetIncidentHistoryResponse> {
+  return apiFetch<GetIncidentHistoryResponse>(`/api/incidents/${token}/history`, {
+    ownerKey,
     sessionKey,
   });
 }

@@ -237,7 +237,13 @@ export type IncidentEventType =
   | 'marker:removed'
   | 'message:sent'
   | 'message:ack'
-  | 'photo:added';
+  | 'photo:added'
+  // Feature 5: Drone & Simulator events for full history
+  | 'drone:state'
+  | 'drone:battery'
+  | 'drone:telemetry'
+  | 'simulator:event'
+  | 'participant:silent';
 
 export type ParticipantRole = 'owner' | 'participant';
 
@@ -298,6 +304,58 @@ export interface IncidentEvent {
   messageId?: string;
   ackType?: 'delivered' | 'seen';
   photoId?: string;
+  // Feature 5 payloads
+  droneId?: string;
+  flightStatus?: import('./index').FlightStatus;
+  battery?: number;
+  latitude?: number;
+  longitude?: number;
+  height?: number;
+  heading?: number;
+  simulatorEvent?: 'started' | 'stopped' | 'reset' | 'speed_changed';
+  speed?: number;
+}
+
+export interface DroneStateEvent {
+  type: 'drone:state';
+  participantId: 'system';
+  participantName: 'System';
+  timestamp: number;
+  droneId: string;
+  flightStatus: FlightStatus;
+  battery: number;
+  latitude?: number;
+  longitude?: number;
+  height?: number;
+  heading?: number;
+}
+
+export interface DroneBatteryEvent {
+  type: 'drone:battery';
+  participantId: 'system';
+  participantName: 'System';
+  timestamp: number;
+  droneId: string;
+  battery: number;
+  latitude?: number;
+  longitude?: number;
+}
+
+export interface SimulatorEvent {
+  type: 'simulator:event';
+  participantId: 'system';
+  participantName: 'System';
+  timestamp: number;
+  event: 'started' | 'stopped' | 'reset' | 'speed_changed';
+  speed?: number;
+}
+
+export interface ParticipantSilentEvent {
+  type: 'participant:silent';
+  participantId: string;
+  participantName: string;
+  timestamp: number;
+  lastUpdateAgeMs: number;
 }
 
 export interface Participant {
@@ -384,6 +442,29 @@ export interface GetIncidentResponse {
   messages?: IncidentMessage[];
   photos?: IncidentPhoto[];
   messageAcks?: Record<string, MessageAck[]>;
+}
+
+export interface GetIncidentHistoryResponse {
+  token: string;
+  status: IncidentStatus;
+  ownerId: string;
+  participants: Participant[];
+  events: IncidentEvent[];
+  createdAt: number;
+  endedAt?: number;
+  serverNow: number;
+  // Feature 4 & 5: Full data for review
+  markers: IncidentMarker[];
+  messages: IncidentMessage[];
+  photos: IncidentPhoto[];
+  messageAcks: Record<string, MessageAck[]>;
+  incidentArea: {
+    type: 'Point' | 'LineString' | 'Polygon';
+    coordinates: number[][];
+    label?: string;
+    updatedAt?: number;
+    updateId?: string;
+  } | null;
 }
 
 export interface EndIncidentRequest {
