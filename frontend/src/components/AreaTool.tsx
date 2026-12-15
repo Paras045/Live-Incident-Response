@@ -21,8 +21,17 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
   const handlerRef = useRef<Cesium.ScreenSpaceEventHandler | null>(null);
   const entitiesRef = useRef<Cesium.Entity[]>([]);
   const updateIdRef = useRef<string>('');
+  const doubleClickZoomRef = useRef<{ enable: boolean } | null>(null);
 
   const viewer = viewerRef.current;
+
+  const getMinVertices = useCallback((type: AreaType) => {
+    if (type === 'Point') return 1;
+    if (type === 'LineString') return 2;
+    return 3; // Polygon
+  }, []);
+
+  const canFinish = vertices.length >= getMinVertices(mode);
 
   // Cleanup on unmount or when drawing stops
   useEffect(() => {
@@ -31,9 +40,15 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
         handlerRef.current.destroy();
         handlerRef.current = null;
       }
+      // Restore double-click zoom on unmount
+      if (viewer && doubleClickZoomRef.current) {
+        viewer.scene.screenSpaceCameraController.enableZoom = true;
+        viewer.scene.screenSpaceCameraController.enableTilt = true;
+        viewer.scene.screenSpaceCameraController.enableRotate = true;
+      }
       clearEntities();
     };
-  }, []);
+  }, [viewer]);
 
   const clearEntities = () => {
     if (!viewer) return;
@@ -43,12 +58,33 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
     entitiesRef.current = [];
   };
 
+  const disableCesiumDoubleClick = useCallback(() => {
+    if (!viewer) return;
+    // Store original state and disable camera controls that might interfere
+    doubleClickZoomRef.current = {
+      enable: viewer.scene.screenSpaceCameraController.enableZoom,
+    };
+    viewer.scene.screenSpaceCameraController.enableZoom = false;
+    viewer.scene.screenSpaceCameraController.enableTilt = false;
+    viewer.scene.screenSpaceCameraController.enableRotate = false;
+  }, [viewer]);
+
+  const restoreCesiumControls = useCallback(() => {
+    if (!viewer || !doubleClickZoomRef.current) return;
+    viewer.scene.screenSpaceCameraController.enableZoom = doubleClickZoomRef.current.enable;
+    viewer.scene.screenSpaceCameraController.enableTilt = true;
+    viewer.scene.screenSpaceCameraController.enableRotate = true;
+    doubleClickZoomRef.current = null;
+  }, [viewer]);
+
   const startDrawing = useCallback(() => {
     if (!viewer) return;
     setDrawing(true);
     setVertices([]);
     clearEntities();
     setError('');
+
+    disableCesiumDoubleClick();
 
     handlerRef.current = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
     handlerRef.current.setInputAction((movement: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
@@ -57,17 +93,21 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
       const carto = viewer.scene.globe.ellipsoid.cartesianToCartographic(cartesian);
       const lon = Cesium.Math.toDegrees(carto.longitude);
       const lat = Cesium.Math.toDegrees(carto.latitude);
-      setVertices((v) => [...v, { lon, lat }]);
-      addVertexEntity(lon, lat, vertices.length);
-      if (vertices.length > 0) updateLineEntity();
-      if (mode === 'Polygon' && vertices.length > 2) updatePolygonEntity();
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
-    // Double-click to finish
-    handlerRef.current.setInputAction(() => {
-      finishDrawing();
-    }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-  }, [viewer, mode, vertices.length]);
+      setVertices((v) => {
+        const newVertices = [...v, { lon, lat }];
+        // Auto-finish for Point on first click
+        if (mode === 'Point' && newVertices.length === 1) {
+          // Trigger finish after state update
+          setTimeout(() => finishDrawing(), 0);
+        }
+        return newVertices;
+      });
+      addVertexEntity(lon, lat, vertices.length);
+      if (vertices.length >= 1) updateLineEntity();
+      if (mode === 'Polygon' && vertices.length >= 2) updatePolygonEntity();
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  }, [viewer, mode, vertices.length, disableCesiumDoubleClick, clearEntities]);
 
   const addVertexEntity = (lon: number, lat: number, index: number) => {
     if (!viewer) return;
@@ -97,7 +137,6 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
   const updatePolygonEntity = () => {
     if (!viewer || vertices.length < 3) return;
     const positions = vertices.flatMap(v => [v.lon, v.lat, 0]);
-    // Close the ring
     const closed = [...positions, vertices[0].lon, vertices[0].lat, 0];
     let entity = entitiesRef.current.find(e => e.id === 'area-polygon');
     if (!entity) {
@@ -127,6 +166,7 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
     handlerRef.current.destroy();
     handlerRef.current = null;
     setDrawing(false);
+    restoreCesiumControls();
 
     const coords = vertices.map(v => [v.lon, v.lat]);
     const updateId = crypto.randomUUID();
@@ -140,7 +180,19 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
     } catch (err: any) {
       setError(err?.message ?? 'Failed to save area');
     }
-  }, [viewer, vertices, mode, token, ownerKey]);
+  }, [viewer, vertices, mode, token, ownerKey, restoreCesiumControls]);
+
+  const cancelDrawing = useCallback(() => {
+    if (handlerRef.current) {
+      handlerRef.current.destroy();
+      handlerRef.current = null;
+    }
+    setDrawing(false);
+    restoreCesiumControls();
+    clearEntities();
+    setVertices([]);
+    setError('');
+  }, [restoreCesiumControls, clearEntities]);
 
   const clearArea = useCallback(async () => {
     if (!token || !ownerKey) return;
@@ -193,14 +245,19 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
     }
   }, [viewer, incidentArea, clearEntities]);
 
+  const minVertices = getMinVertices(mode);
+  const hintText = drawing
+    ? `${vertices.length}/${minVertices} points placed${vertices.length < minVertices ? `, need ${minVertices - vertices.length} more` : ''}`
+    : '';
+
   return (
-    <div className="area-tool" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', padding: '8px', background: 'var(--panel-bg)', borderRadius: '8px', border: '1px solid var(--border)' }}>
+    <div className="area-tool" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', padding: '8px', background: 'var(--bg-level-1)', borderRadius: '8px', border: '1px solid var(--outline-primary)' }}>
       <div style={{ display: 'flex', gap: '4px' }}>
         {(['Point', 'LineString', 'Polygon'] as AreaType[]).map((m) => (
           <button
             key={m}
             type="button"
-            className={`btn ${mode === m ? 'btn-primary' : 'btn-secondary'}`}
+            className={`btn ${mode === m ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => { setMode(m); setVertices([]); clearEntities(); }}
             disabled={drawing}
             style={{ fontSize: '12px', padding: '4px 8px' }}
@@ -210,17 +267,38 @@ export function AreaTool({ isOwner }: AreaToolProps): JSX.Element | null {
         ))}
       </div>
       <button type="button" className="btn btn-primary" onClick={startDrawing} disabled={drawing} style={{ fontSize: '12px' }}>
-        {drawing ? 'Drawing… (double-click to finish)' : 'Start Drawing'}
+        {drawing ? 'Drawing…' : 'Start Drawing'}
       </button>
       {drawing && (
-        <button type="button" className="btn btn-secondary" onClick={() => { if (handlerRef.current) { handlerRef.current.destroy(); handlerRef.current = null; } setDrawing(false); clearEntities(); setVertices([]); }} style={{ fontSize: '12px' }}>
-          Cancel
-        </button>
+        <>
+          <span style={{ fontSize: '12px', color: 'var(--text-2)', marginLeft: '8px' }}>{hintText}</span>
+          <button
+            type="button"
+            id="area-finish"
+            data-testid="area-finish"
+            className="btn btn-primary"
+            onClick={finishDrawing}
+            disabled={!canFinish}
+            style={{ fontSize: '12px' }}
+          >
+            Finish
+          </button>
+          <button
+            type="button"
+            id="area-cancel"
+            data-testid="area-cancel"
+            className="btn btn-secondary"
+            onClick={cancelDrawing}
+            style={{ fontSize: '12px' }}
+          >
+            Cancel
+          </button>
+        </>
       )}
       <button type="button" className="btn btn-danger" onClick={clearArea} disabled={drawing} style={{ fontSize: '12px' }}>
         Clear Area
       </button>
-      {error && <div className="area-tool-error" style={{ color: 'var(--error)', fontSize: '12px', marginTop: '4px', width: '100%' }}>{error}</div>}
+      {error && <div className="area-tool-error" style={{ color: 'var(--error-50)', fontSize: '12px', marginTop: '4px', width: '100%' }}>{error}</div>}
     </div>
   );
 }
