@@ -14,51 +14,34 @@
 ```
 Error: expect(locator).toBeVisible() failed
 
-Locator: .error, .ended-notice, .join-error, text=GONE, text=410
+Locator: locator('.ended-notice')
 Expected: visible
-Error: Unexpected token "=" while parsing css selector ".error, .ended-notice, .join-error, text=GONE, text=410". Did you mean to CSS.escape it?
+Timeout: 5000ms
+Error: element(s) not found
 
 Call log:
-  - Expect "toBeVisible" .error, .ended-notice, .join-error, text=GONE, text=410 with timeout 5000ms
-  - waiting for .error, .ended-notice, .join-error, text=GONE, text=410
+  - Expect "toBeVisible" locator('.ended-notice') with timeout 5000ms
+  - waiting for locator('.ended-notice')
 
 ```
 
-# Page snapshot
-
 ```yaml
-- generic [ref=e3]:
-  - banner [ref=e4]:
-    - generic [ref=e5]:
-      - heading "Live Incident" [level=1] [ref=e6]
-      - generic [ref=e7]: ENDED
-      - generic [ref=e8]: Duration < 1s
-    - generic [ref=e9]:
-      - generic [ref=e10]: Incident ended · Read-only view
-      - generic [ref=e11]:
-        - generic [ref=e12]: "Invite Link:"
-        - textbox [ref=e13]: http://localhost:4010/incident/2rbd5kPPDide-JkyF1-o3qSjMAyoC9lUgaD3uEPXF68
-        - button "Copy" [ref=e14] [cursor=pointer]
-  - main [ref=e15]:
-    - complementary [ref=e16]:
-      - generic [ref=e17]:
-        - heading "Participants" [level=3] [ref=e18]
-        - generic [ref=e19]:
-          - generic "Total" [ref=e20]: "1"
-          - generic "Connected" [ref=e21]: "1"
-          - generic "Disconnected" [ref=e22]: "0"
-          - generic "Left" [ref=e23]: "0"
-      - list [ref=e24]:
-        - listitem [ref=e25]:
-          - generic [ref=e26]: O
-          - generic [ref=e27]:
-            - generic [ref=e28]:
-              - generic [ref=e29]: Owner
-              - generic [ref=e30]: Owner
-              - generic [ref=e31]: You
-            - generic [ref=e32]:
-              - generic "Connected 12:13:09 PM" [ref=e33]: Live
-              - generic "Joined 12:13:09 PM" [ref=e34]
+- banner:
+  - heading "Live Incident" [level=1]
+  - text: "ENDED Invite Link:"
+  - textbox: http://localhost:4010/incident/NLgVRTT1Wkcy-_yBajFyu1xESKEDc0PuiDtqoHGOI30
+  - button "Copy"
+- main:
+  - complementary:
+    - heading "Participants" [level=3]
+    - text: 0 No participants yet
+- dialog "Join Incident":
+  - heading "Join Incident" [level=2]
+  - paragraph: Enter your name to join this live incident
+  - text: Your Name
+  - textbox "Your Name":
+    - /placeholder: e.g., Fire Chief Smith
+  - button "Join Incident" [disabled]
 ```
 
 # Test source
@@ -163,9 +146,11 @@ Call log:
   179 |     const participantPage = await participantContext.newPage();
   180 |     await participantPage.goto(incidentUrl);
   181 | 
-  182 |     // Should show error/ended state, not join form
-> 183 |     await expect(participantPage.locator('.error, .ended-notice, .join-error, text=GONE, text=410')).toBeVisible({ timeout: 5000 });
-      |                                                                                                      ^ Error: expect(locator).toBeVisible() failed
-  184 |   });
-  185 | });
+  182 |     // Should show ended notice (read-only view), not join form
+> 183 |     await expect(participantPage.locator('.ended-notice')).toBeVisible({ timeout: 5000 });
+      |                                                            ^ Error: expect(locator).toBeVisible() failed
+  184 |     // Join dialog should not be visible
+  185 |     await expect(participantPage.locator('#join-name-input')).toBeHidden();
+  186 |   });
+  187 | });
 ```

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useJoinIncident } from '../hooks/useIncident';
 import { useIncidentStore } from '../store/incident.store';
 
@@ -8,6 +8,7 @@ export function JoinDialog(): JSX.Element | null {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [joining, setJoining] = useState(false);
+  const submittingRef = useRef(false);
 
   // Don't show if already joined or no token or incident ended
   // Early return AFTER all hooks to preserve hook call order
@@ -21,22 +22,35 @@ export function JoinDialog(): JSX.Element | null {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Prevent double-submission using ref (synchronous guard)
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setJoining(true);
     setError('');
 
     if (!name.trim()) {
       setError('Please enter your name');
+      submittingRef.current = false;
+      setJoining(false);
       return;
     }
 
-    setJoining(true);
     try {
       const result = await join(name.trim());
       if (!result) {
         setError('Failed to join. Please try again.');
       }
-    } catch {
+    } catch (err: any) {
+      // Check for 410 (incident ended) - will be handled by IncidentPage navigation
+      if (err?.message?.includes('410') || err?.message?.includes('Gone') || err?.message?.includes('GONE')) {
+        // Navigate away to trigger ended page load
+        window.location.reload();
+        return;
+      }
       setError('Failed to join. Please try again.');
     } finally {
+      submittingRef.current = false;
       setJoining(false);
     }
   };

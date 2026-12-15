@@ -60,16 +60,21 @@ export function IncidentPage(): JSX.Element {
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to load incident';
         // Check for specific error codes
-        const { ownerKey: storeOwnerKey } = useIncidentStore.getState();
-        if (message.includes('UNAUTHORIZED') || message.includes('401') || message.includes('GONE') || message.includes('410')) {
-          // Clear invalid storage and redirect to join
+        const { ownerKey: storeOwnerKey, setStatus } = useIncidentStore.getState();
+        if (message.includes('UNAUTHORIZED') || message.includes('401') || message.includes('Unauthorized')) {
+          // Clear invalid storage - will show join dialog
           localStorage.removeItem('flytbase_incident_sessionKey');
           localStorage.removeItem('flytbase_incident_participantId');
           localStorage.removeItem('flytbase_incident_ownerKey');
-          // For GONE, we still want to show the incident if we have ownerKey
+        } else if (message.includes('GONE') || message.includes('410') || message.includes('Gone')) {
+          // Incident ended - set status to ended so ended page shows
+          // Clear participant storage but keep ownerKey if present
+          localStorage.removeItem('flytbase_incident_sessionKey');
+          localStorage.removeItem('flytbase_incident_participantId');
           if (!storeOwnerKey) {
-            // Will show join dialog
+            localStorage.removeItem('flytbase_incident_ownerKey');
           }
+          setStatus('ended', Date.now());
         }
         console.error('Failed to load incident:', message);
       } finally {
