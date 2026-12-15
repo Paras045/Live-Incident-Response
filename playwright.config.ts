@@ -8,13 +8,29 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: 'html',
   use: {
-    baseURL: 'http://localhost:4010',
+    baseURL: 'http://localhost:5173',
     trace: 'on-first-retry',
   },
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        launchOptions: {
+          args: [
+            '--use-gl=angle',
+            '--use-angle=swiftshader',
+            '--enable-webgl',
+            '--enable-accelerated-2d-canvas',
+            '--disable-webgl-antialiasing',
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-gpu-sandbox',
+            '--js-flags=--max-old-space-size=4096',
+          ],
+        },
+      },
     },
     {
       name: 'firefox',

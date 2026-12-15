@@ -417,55 +417,129 @@ function setView(viewer: Cesium.Viewer, view: MapView): void {
 export function CesiumMap() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [view, setViewState] = useState<MapView>('3d');
+  const [viewer, setViewer] = useState<Cesium.Viewer | null>(null);
+  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    const viewer = new Cesium.Viewer(container, viewerOptions());
-    viewerRef.current = viewer;
-    tuneScene(viewer);
-    void applyTerrain(viewer, config.mapTerrain);
-    const ground = new Map<string, number>();
-    const flownHome = { current: false };
-    const lastPanSeq = { current: 0 };
+    let viewerInstance: Cesium.Viewer | null = null;
+    let handler: Cesium.ScreenSpaceEventHandler | null = null;
+    let unsubscribeTelemetry: (() => void) | null = null;
+    let unsubscribeIncident: (() => void) | null = null;
+    let destroyed = false;
 
-    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
-    handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
-      const picked = viewer.scene.pick(movement.position);
-      const entityId = picked?.id instanceof Cesium.Entity ? String(picked.id.id) : null;
-      if (!entityId) return;
-      const deviceId = ownerId(entityId);
-      if (entityId.startsWith('track:')) return;
-      const { devices, select } = useTelemetryStore.getState();
-      if (devices.some((d) => d.id === deviceId && d.type === 'drone')) select(deviceId);
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+    try {
+      viewerInstance = new Cesium.Viewer(container, viewerOptions());
+      if (destroyed) {
+        viewerInstance.destroy();
+        return;
+      }
+      viewerRef.current = viewerInstance;
+      setViewer(viewerInstance);
+      setError(null);
+      tuneScene(viewerInstance);
+      void applyTerrain(viewerInstance, config.mapTerrain);
+      const ground = new Map<string, number>();
+      const flownHome = { current: false };
+      const lastPanSeq = { current: 0 };
 
-    syncEntities(viewer, useTelemetryStore.getState(), flownHome, ground);
-    const unsubscribeTelemetry = useTelemetryStore.subscribe((state) => {
-      syncEntities(viewer, state, flownHome, ground);
-      panToDevice(viewer, state, lastPanSeq, ground);
-    });
-    // Also subscribe to incident store for participant/area updates
-    const unsubscribeIncident = useIncidentStore.subscribe((state) => {
-      syncEntities(viewer, useTelemetryStore.getState(), flownHome, ground);
-    });
+      // Handle WebGL context loss via canvas event
+      const canvas = viewerInstance.scene.canvas;
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        console.warn('[CesiumMap] WebGL context lost');
+        setError(new Error('WebGL context lost'));
+      });
+      canvas.addEventListener('webglcontextrestored', () => {
+        console.log('[CesiumMap] WebGL context restored - reload to recover');
+      });
+
+      handler = new Cesium.ScreenSpaceEventHandler(viewerInstance.scene.canvas);
+      handler.setInputAction((movement: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
+        const picked = viewerInstance?.scene.pick(movement.position);
+        const entityId = picked?.id instanceof Cesium.Entity ? String(picked.id.id) : null;
+        if (!entityId) return;
+        const deviceId = ownerId(entityId);
+        if (entityId.startsWith('track:')) return;
+        const { devices, select } = useTelemetryStore.getState();
+        if (devices.some((d) => d.id === deviceId && d.type === 'drone')) select(deviceId);
+      }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+      const doSync = () => {
+        if (viewerInstance && !viewerInstance.isDestroyed()) {
+          syncEntities(viewerInstance, useTelemetryStore.getState(), flownHome, ground);
+          panToDevice(viewerInstance, useTelemetryStore.getState(), lastPanSeq, ground);
+        }
+      };
+      doSync();
+
+      unsubscribeTelemetry = useTelemetryStore.subscribe(() => doSync());
+      unsubscribeIncident = useIncidentStore.subscribe(() => doSync());
+
+    } catch (err) {
+      console.error('[CesiumMap] Failed to initialize viewer:', err);
+      setError(err instanceof Error ? err : new Error(String(err)));
+      return;
+    }
 
     return () => {
-      unsubscribeTelemetry();
-      unsubscribeIncident();
-      handler.destroy();
-      viewerRef.current = null;
-      viewer.destroy();
+      destroyed = true;
+      unsubscribeTelemetry?.();
+      unsubscribeIncident?.();
+      handler?.destroy();
+      if (viewerInstance) {
+        viewerRef.current = null;
+        viewerInstance.destroy();
+      }
+      setViewer(null);
     };
   }, []);
 
   const choose = (next: MapView) => {
-    const viewer = viewerRef.current;
-    if (!viewer || next === view) return;
+    const v = viewerRef.current;
+    if (!v || next === view) return;
     setViewState(next);
-    setView(viewer, next);
+    setView(v, next);
   };
+
+  if (error) {
+    return (
+      <div className="map-container map-error" data-testid={TESTIDS.mapCanvas}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-2)', padding: '24px', textAlign: 'center' }}>
+          <div style={{ fontSize: '48px', marginBottom: '16px' }}>🗺️</div>
+          <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>Map unavailable</div>
+          <div style={{ fontSize: '12px', color: 'var(--text-3)', maxWidth: '300px' }}>
+            WebGL context could not be initialized. The map requires hardware acceleration.
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => window.location.reload()}
+            style={{ marginTop: '16px' }}
+          >
+            Retry
+          </button>
+        </div>
+        <div className="map-view-toggle" role="group" aria-label="Map view" data-testid={TESTIDS.mapViewToggle}>
+          {(['2d', '3d'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              className={v === view ? 'active' : undefined}
+              aria-pressed={v === view}
+              data-testid={v === '2d' ? TESTIDS.mapView2d : TESTIDS.mapView3d}
+              onClick={() => choose(v)}
+              disabled
+            >
+              {v.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>

@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useIncidentStore } from '../store/incident.store';
-import { startIncident, getIncident } from '../api/client';
+import { useTelemetryStore } from '../store/telemetry.store';
+import { startIncident, getIncident, apiFetch } from '../api/client';
 import { useIncidentSocket } from '../hooks/useIncident';
+import { useDeviceSubscriptions } from '../hooks/useDeviceSubscriptions';
+import { socketClient } from '../socket/socket-client';
+import { config } from '../config';
 import { IncidentHeader } from '../components/IncidentHeader';
 import { ParticipantList } from '../components/ParticipantList';
 import { JoinDialog } from '../components/JoinDialog';
+import { CesiumMap } from '../components/CesiumMap';
 
 export function IncidentPage(): JSX.Element {
   const { token } = useParams<{ token?: string }>();
@@ -33,6 +38,27 @@ export function IncidentPage(): JSX.Element {
   const { sessionKey: storeSessionKey, ownerKey: storeOwnerKey, participantId: storeParticipantId } = useIncidentStore();
   console.log('[IncidentPage] token:', token, 'sessionKey:', storeSessionKey, 'ownerKey:', storeOwnerKey, 'participantId:', storeParticipantId);
   useIncidentSocket();
+
+  // Connect to telemetry socket for drones/docks (like Cockpit page)
+  const devices = useTelemetryStore((s) => s.devices);
+  const setDevices = useTelemetryStore((s) => s.setDevices);
+  useEffect(() => {
+    if (!token) return;
+    socketClient.connect(config.apiUrl, config.orgId);
+    const unsubscribe = socketClient.subscribe('devices', (payload) => {
+      if (Array.isArray(payload)) setDevices(payload as import('@cockpit/protocol').DeviceInfo[]);
+    });
+    apiFetch<{ devices: import('@cockpit/protocol').DeviceInfo[] }>('/api/devices')
+      .then((res) => {
+        if (useTelemetryStore.getState().devices.length === 0) setDevices(res.devices);
+      })
+      .catch(() => undefined);
+    return () => {
+      unsubscribe();
+      socketClient.disconnect();
+    };
+  }, [token, setDevices]);
+  useDeviceSubscriptions(devices, config.orgId);
 
   // Load incident data on mount or token change
   useEffect(() => {
@@ -192,9 +218,12 @@ export function IncidentPage(): JSX.Element {
   return (
     <div className="incident-page">
       <IncidentHeader />
-      <main className="incident-main">
-        <ParticipantList />
-      </main>
+      <div className="incident-content">
+        <CesiumMap />
+        <aside className="incident-sidebar">
+          <ParticipantList />
+        </aside>
+      </div>
       <JoinDialog />
     </div>
   );
