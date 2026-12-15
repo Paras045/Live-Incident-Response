@@ -9,7 +9,10 @@ import { FaultController } from './control/faults.js';
 import { SimClient } from './control/sim-client.js';
 import { VideoController } from './control/video.js';
 import { RetainedStore } from './socket/retained.js';
-import { attachSocket } from './socket/server.js';
+import { createSocketServer, attachMainNamespace } from './socket/server.js';
+import { createIncidentRouter } from './incident/router.js';
+import { attachIncidentSocket } from './incident/socket.js';
+import { incidentStore } from './incident/store.js';
 
 export interface AppOptions {
   simSharedSecret: string;
@@ -33,7 +36,11 @@ export function createApp(opts: AppOptions) {
   let simConnected = false;
   let faults: FaultController | undefined;
 
-  const hub = attachSocket(httpServer, {
+  // Create shared socket.io server
+  const io = createSocketServer(httpServer, opts.corsOrigin);
+
+  // Attach main namespace (default / and /sim)
+  const hub = attachMainNamespace(io, {
     simSharedSecret: opts.simSharedSecret,
     corsOrigin: opts.corsOrigin,
     retained,
@@ -49,6 +56,9 @@ export function createApp(opts: AppOptions) {
     },
     faults: () => faults,
   });
+
+  // Attach incident dynamic namespaces
+  attachIncidentSocket(io);
 
   const video = new VideoController({
     apiUrl: opts.videoApiUrl,
@@ -69,7 +79,7 @@ export function createApp(opts: AppOptions) {
   app.use(cors({ origin: opts.corsOrigin.includes('*') ? '*' : opts.corsOrigin }));
   app.use(express.json());
   app.use((req, _res, next) => {
-    if (req.method !== 'GET') console.log(`[backend] ${req.method} ${req.path} from ${req.ip} ua=${(req.get('user-agent') ?? '').slice(0, 40)} ref=${req.get('referer') ?? '-'}`);
+    console.log(`[backend] ${req.method} ${req.path} from ${req.ip} ua=${(req.get('user-agent') ?? '').slice(0, 40)} ref=${req.get('referer') ?? '-'}`);
     next();
   });
 
@@ -92,10 +102,11 @@ export function createApp(opts: AppOptions) {
   });
 
   app.use('/api/control', controlRouter(sim, video, faults));
+  app.use('/api/incidents', createIncidentRouter(io));
 
   app.get('/dashboard', (_req, res) => res.sendFile(join(publicDir, 'dashboard.html')));
   app.use('/dashboard', express.static(publicDir));
   app.get('/', (_req, res) => res.redirect('/dashboard'));
 
-  return { app, httpServer, io: hub.io, publish: hub.publish, sim, video, retained, faults };
+  return { app, httpServer, io, publish: hub.publish, sim, video, retained, faults, incidentStore };
 }

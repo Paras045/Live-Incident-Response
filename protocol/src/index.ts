@@ -217,3 +217,119 @@ export interface ActiveFault {
   until: number | null;
   value?: number;
 }
+
+// ===== Incident Lifecycle Types =====
+
+export type IncidentStatus = 'live' | 'ended';
+
+export type IncidentEventType =
+  | 'joined'
+  | 'left'
+  | 'connected'
+  | 'disconnected'
+  | 'ended';
+
+export type ParticipantRole = 'owner' | 'participant';
+
+export interface IncidentEvent {
+  type: IncidentEventType;
+  participantId: string;
+  participantName: string;
+  timestamp: number;
+}
+
+export interface Participant {
+  participantId: string;
+  name: string;
+  role: ParticipantRole;
+  sessionKey: string;
+  connected: boolean;
+  joinedAt: number;
+  leftAt?: number;
+  lastConnectedAt?: number;
+  lastDisconnectedAt?: number;
+}
+
+export interface Incident {
+  token: string;
+  ownerKey: string;
+  status: IncidentStatus;
+  ownerId: string; // participantId of owner
+  participants: Map<string, Participant>; // keyed by participantId
+  events: IncidentEvent[];
+  createdAt: number;
+  endedAt?: number;
+  // Idempotency: map of requestId -> participantId for deduplication
+  processedRequestIds: Set<string>;
+}
+
+export interface StartIncidentRequest {
+  ownerName: string;
+}
+
+export interface StartIncidentResponse {
+  token: string;
+  ownerKey: string;
+  participantId: string;
+  sessionKey: string;
+}
+
+export interface JoinIncidentRequest {
+  name: string;
+  requestId: string;
+  sessionKey?: string;
+}
+
+export interface JoinIncidentResponse {
+  participantId: string;
+  sessionKey: string;
+  token: string;
+  status: IncidentStatus;
+}
+
+export interface GetIncidentResponse {
+  token: string;
+  status: IncidentStatus;
+  ownerId: string;
+  participants: Participant[];
+  events: IncidentEvent[];
+  createdAt: number;
+  endedAt?: number;
+}
+
+export interface EndIncidentRequest {
+  ownerKey: string;
+}
+
+export interface EndIncidentResponse {
+  ok: true;
+}
+
+export interface LeaveIncidentRequest {
+  participantId: string;
+  sessionKey: string;
+}
+
+export interface LeaveIncidentResponse {
+  ok: true;
+}
+
+// Socket events for incident namespace
+export const INCIDENT_SOCKET_EVENTS = {
+  PARTICIPANT_JOINED: 'participant:joined',
+  PARTICIPANT_LEFT: 'participant:left',
+  PARTICIPANT_CONNECTED: 'participant:connected',
+  PARTICIPANT_DISCONNECTED: 'participant:disconnected',
+  INCIDENT_ENDED: 'incident:ended',
+  PARTICIPANT_LIST: 'participant:list',
+  ERROR: 'error',
+} as const;
+
+export type IncidentSocketEvent =
+  | { event: typeof INCIDENT_SOCKET_EVENTS.PARTICIPANT_JOINED; data: Participant }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.PARTICIPANT_LEFT; data: { participantId: string; name: string } }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.PARTICIPANT_CONNECTED; data: { participantId: string } }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.PARTICIPANT_DISCONNECTED; data: { participantId: string } }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.INCIDENT_ENDED; data: { endedAt: number } }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.PARTICIPANT_LIST; data: Participant[] }
+  | { event: typeof INCIDENT_SOCKET_EVENTS.ERROR; data: { code: string; message: string } };

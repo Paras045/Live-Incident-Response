@@ -8,9 +8,12 @@
     "dev:simulator": "npm run dev -w simulator",
     "dev:frontend": "npm run dev -w frontend",
     "test": "npm run test -w backend -w simulator -w frontend -w protocol",
-    "typecheck": "npm run typecheck -w backend -w simulator -w frontend -w protocol"
+    "typecheck": "npm run typecheck -w backend -w simulator -w frontend -w protocol",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0"
+    "concurrently": "^9.1.0",
+    "@playwright/test": "^1.45.0"
   }
 }

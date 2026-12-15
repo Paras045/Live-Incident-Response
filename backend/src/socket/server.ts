@@ -1,5 +1,5 @@
 import type { Server as HttpServer } from 'node:http';
-import { Server } from 'socket.io';
+import { Server, type Server as SocketIOServer } from 'socket.io';
 import { CLIENT_EVENTS, SIM_EVENTS } from '@cockpit/protocol';
 import type { Command, CommandAck, PublishMessage } from '@cockpit/protocol';
 import type { RetainedStore } from './retained.js';
@@ -22,10 +22,14 @@ export interface SocketHub {
   kickSimulator: () => void;
 }
 
-export function attachSocket(httpServer: HttpServer, deps: SocketDeps): SocketHub {
-  const origin = deps.corsOrigin.includes('*') ? '*' : deps.corsOrigin;
-  const io = new Server(httpServer, { cors: { origin } });
+/** Create a shared socket.io server with CORS. */
+export function createSocketServer(httpServer: HttpServer, corsOrigin: string[]): SocketIOServer {
+  const origin = corsOrigin.includes('*') ? '*' : corsOrigin;
+  return new Server(httpServer, { cors: { origin }, path: '/socket.io' });
+}
 
+/** Attach main socket namespace (default / and /sim) to an existing socket.io server. */
+export function attachMainNamespace(io: SocketIOServer, deps: SocketDeps): SocketHub {
   const faults = () => deps.faults?.();
 
   const publish = (msg: PublishMessage) => {
@@ -84,4 +88,10 @@ export function attachSocket(httpServer: HttpServer, deps: SocketDeps): SocketHu
     kickClients: () => io.of('/').disconnectSockets(true),
     kickSimulator: () => sim.disconnectSockets(true),
   };
+}
+
+/** Backward-compatible: creates server and attaches main namespace. */
+export function attachSocket(httpServer: HttpServer, deps: SocketDeps): SocketHub {
+  const io = createSocketServer(httpServer, deps.corsOrigin);
+  return attachMainNamespace(io, deps);
 }
