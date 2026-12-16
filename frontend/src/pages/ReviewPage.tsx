@@ -123,7 +123,7 @@ export function ReviewPage(): JSX.Element {
   }
 
   if (!history) {
-    return null;
+    return <></>;
   }
 
   const { participants, events, markers, messages, photos, endedAt, createdAt, serverNow } = history;

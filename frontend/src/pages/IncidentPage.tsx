@@ -19,7 +19,7 @@ import { PhotoTool } from '../components/PhotoTool';
 export function IncidentPage(): JSX.Element {
   const { token } = useParams<{ token?: string }>();
   const navigate = useNavigate();
-  const { token: currentToken, participantId, setIncident, setCurrentUser, reset, status, setToken, setLocationUpdateInterval } = useIncidentStore();
+  const { token: currentToken, participantId, setIncident, setCurrentUser, reset, status, setToken, setLocationUpdateInterval, ownerKey } = useIncidentStore();
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState('');
@@ -207,8 +207,12 @@ export function IncidentPage(): JSX.Element {
   }
 
   // Has token but not joined yet - show join dialog (handled by JoinDialog component)
-  // If incident ended, show read-only view
+  // If incident ended and user has ownerKey, navigate to ReviewPage
   if (status === 'ended' && !participantId) {
+    if (ownerKey) {
+      navigate(`/incident/${token}/review`, { replace: true });
+      return <></>;
+    }
     return (
       <div className="incident-page ended-page">
         <IncidentHeader />
