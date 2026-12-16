@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { useJoinIncident } from '../hooks/useIncident';
 import { useIncidentStore } from '../store/incident.store';
+import { useBugFlags } from '../hooks/useBugFlags';
 
 export function JoinDialog(): JSX.Element | null {
   const { token, status, participantId } = useIncidentStore();
   const { join } = useJoinIncident();
+  const { isBugActive } = useBugFlags();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [joining, setJoining] = useState(false);
@@ -23,8 +25,8 @@ export function JoinDialog(): JSX.Element | null {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Prevent double-submission using ref (synchronous guard)
-    if (submittingRef.current) return;
+    // Prevent double-submission using ref (synchronous guard) - unless BUG_DOUBLE_JOIN is active
+    if (!isBugActive('BUG_DOUBLE_JOIN') && submittingRef.current) return;
     submittingRef.current = true;
     setJoining(true);
     setError('');

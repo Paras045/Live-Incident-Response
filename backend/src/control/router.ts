@@ -4,6 +4,8 @@ import type { AddDroneRequest, Command, FaultKind, FaultRequest, SimControl, Vid
 import type { FaultController } from './faults.js';
 import type { SimClient } from './sim-client.js';
 import type { VideoController } from './video.js';
+import { bugFlagsRouter, isBugActive, getActiveBugFlags, VALID_BUG_FLAGS } from './bugs.js';
+export type { BugFlag } from './bugs.js';
 
 export function controlRouter(sim: SimClient, video: VideoController, faults: FaultController): Router {
   const r = Router();
@@ -101,6 +103,9 @@ export function controlRouter(sim: SimClient, video: VideoController, faults: Fa
     if (!FAULT_KINDS.includes(kind)) return res.status(400).json({ error: 'unknown fault kind' });
     res.json({ faults: await faults.clear(kind, typeof req.query.deviceId === 'string' ? req.query.deviceId : undefined) });
   });
+
+  // Bug flags endpoints
+  r.use('/bugs', bugFlagsRouter());
 
   return r;
 }

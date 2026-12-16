@@ -1,4 +1,5 @@
 import { useCallback, useRef, useEffect, useState } from 'react';
+import { isBugActiveSync } from './useBugFlags';
 
 interface QueuedAction {
   id: string;
@@ -91,7 +92,12 @@ export function useOfflineQueue() {
       if (!isOnline) break;
 
       try {
-        await processor(action);
+        // BUG_DUPLICATE_MARKER_RECONNECT: generate fresh updateId on retry instead of reusing original
+        const actionToProcess = isBugActiveSync('BUG_DUPLICATE_MARKER_RECONNECT') && action.retries > 0
+          ? { ...action, updateId: crypto.randomUUID() }
+          : action;
+
+        await processor(actionToProcess);
         // Success - remove from queue
         dequeue(action.id);
       } catch (error) {

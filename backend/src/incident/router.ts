@@ -26,6 +26,7 @@ import { INCIDENT_SOCKET_EVENTS as INCIDENT_SOCKET_EVENTS_VAL } from '@cockpit/p
 import { incidentStore } from './store.js';
 import type { StoredParticipant, StoredIncident } from './types.js';
 import { randomUUID } from 'crypto';
+import { isBugActive } from '../control/bugs.js';
 import {
   type Participant as ProtocolParticipant,
 } from '@cockpit/protocol';
@@ -362,6 +363,27 @@ export function createIncidentRouter(io: SocketIOServer): ExpressRouter {
             createdAt: p.createdAt,
           })),
         })),
+      };
+      return response;
+    });
+  });
+
+  /** GET /api/incidents/:token/public - Get public incident info (no auth required) */
+  router.get('/:token/public', (req, res) => {
+    const { token } = req.params;
+
+    proxy(res, () => {
+      const incident = incidentStore.get(token);
+      if (!incident) {
+        throw new Error('NOT_FOUND');
+      }
+
+      // Return only public info - no participants, events, or sensitive data
+      const response = {
+        token: incident.token,
+        status: incident.status,
+        ownerId: incident.ownerId,
+        createdAt: incident.createdAt,
       };
       return response;
     });
@@ -707,10 +729,13 @@ export function createIncidentRouter(io: SocketIOServer): ExpressRouter {
       incident.processedRequestIds.add(body.updateId);
 
       // Event log
+      const authorId = isBugActive('BUG_HISTORY_WRONG_AUTHOR') ? incident.ownerId : participant.participantId;
+      const authorName = isBugActive('BUG_HISTORY_WRONG_AUTHOR') ? (incident.participants.get(incident.ownerId)?.name ?? 'owner') : participant.name;
+
       incident.events.push({
         type: 'marker:added',
-        participantId: participant.participantId,
-        participantName: participant.name,
+        participantId: authorId,
+        participantName: authorName,
         timestamp: now,
         markerId,
       });
@@ -858,10 +883,13 @@ export function createIncidentRouter(io: SocketIOServer): ExpressRouter {
       incident.processedRequestIds.add(body.updateId);
 
       // Event log
+      const authorId = isBugActive('BUG_HISTORY_WRONG_AUTHOR') ? incident.ownerId : participant.participantId;
+      const authorName = isBugActive('BUG_HISTORY_WRONG_AUTHOR') ? (incident.participants.get(incident.ownerId)?.name ?? 'owner') : participant.name;
+
       incident.events.push({
         type: 'message:sent',
-        participantId: participant.participantId,
-        participantName: participant.name,
+        participantId: authorId,
+        participantName: authorName,
         timestamp: now,
         messageId,
       });
@@ -1038,10 +1066,13 @@ export function createIncidentRouter(io: SocketIOServer): ExpressRouter {
       incident.processedRequestIds.add(body.updateId);
 
       // Event log
+      const authorId = isBugActive('BUG_HISTORY_WRONG_AUTHOR') ? incident.ownerId : participant.participantId;
+      const authorName = isBugActive('BUG_HISTORY_WRONG_AUTHOR') ? (incident.participants.get(incident.ownerId)?.name ?? 'owner') : participant.name;
+
       incident.events.push({
         type: 'photo:added',
-        participantId: participant.participantId,
-        participantName: participant.name,
+        participantId: authorId,
+        participantName: authorName,
         timestamp: now,
         photoId,
       });

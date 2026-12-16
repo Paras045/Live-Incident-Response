@@ -4,6 +4,7 @@ import { VideoTile } from './VideoTile';
 import { DRONE_TESTIDS } from '../testids';
 import { LOW_BATTERY_THRESHOLD } from '@cockpit/protocol';
 import type { FreshnessState, BatteryPayload, FlightStatusPayload, GlobalPositionPayload, AttitudePayload } from '@cockpit/protocol';
+import { useBugFlags } from '../hooks/useBugFlags';
 
 const KNOWN_TELEMETRY_KEYS = [
   'heartbeat',
@@ -49,6 +50,7 @@ function freshnessIcon(state: FreshnessState): string {
 
 export function DronePanel() {
   const { devices, selectedDeviceId, data, getFreshness, getDroneFreshness, select, setVideoFreshness: setStoreVideoFreshness } = useTelemetryStore();
+  const { isBugActive } = useBugFlags();
   const drones = devices.filter((d) => d.type === 'drone');
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastVideoTimeRef = useRef<number>(-1);
@@ -57,7 +59,10 @@ export function DronePanel() {
   const [videoReady, setVideoReady] = useState(false);
 
   const selectedDevice = devices.find((d) => d.id === selectedDeviceId);
-  const currentDroneId = selectedDevice?.type === 'drone' ? selectedDevice.id : selectedDevice?.droneId;
+  const firstDroneId = drones[0]?.id;
+  const currentDroneId = isBugActive('BUG_WRONG_DRONE_TELEMETRY') && firstDroneId
+    ? firstDroneId
+    : (selectedDevice?.type === 'drone' ? selectedDevice.id : selectedDevice?.droneId);
   const video = currentDroneId ? data[currentDroneId]?.video : undefined;
   const videoEnabled = video?.enabled === true && !!video?.url;
 
@@ -94,6 +99,9 @@ export function DronePanel() {
     let next: FreshnessState;
     if (!videoEnabled) {
       next = 'Unavailable';
+    } else if (isBugActive('BUG_FROZEN_VIDEO_LIVE')) {
+      // BUG: ignore frozen frames, keep video as Live
+      next = 'Live';
     } else if (videoStalled || !videoReady) {
       next = 'Disconnected';
     } else {
@@ -102,7 +110,7 @@ export function DronePanel() {
     }
     setVideoFreshness(next);
     if (currentDroneId) setStoreVideoFreshness(currentDroneId, next);
-  }, [videoEnabled, videoStalled, videoReady, currentDroneId, data, getDroneFreshness, setStoreVideoFreshness]);
+  }, [videoEnabled, videoStalled, videoReady, currentDroneId, data, getDroneFreshness, setStoreVideoFreshness, isBugActive]);
 
   // If no drone selected but drones exist, select first
   useEffect(() => {
@@ -122,8 +130,9 @@ export function DronePanel() {
 
   const selected = devices.find((d) => d.id === selectedDeviceId);
   const droneId = selected?.type === 'drone' ? selected.id : selected?.droneId;
-  const droneData = droneId ? data[droneId] : undefined;
-  const telemetryFreshness = droneId ? getDroneFreshness(droneId) : 'Unavailable';
+  const displayDroneId = isBugActive('BUG_WRONG_DRONE_TELEMETRY') && firstDroneId ? firstDroneId : droneId;
+  const droneData = displayDroneId ? data[displayDroneId] : undefined;
+  const telemetryFreshness = displayDroneId ? getDroneFreshness(displayDroneId) : 'Unavailable';
 
   const battery = droneData?.battery as BatteryPayload | undefined;
   const flightStatus = droneData?.flight_status as FlightStatusPayload | undefined;

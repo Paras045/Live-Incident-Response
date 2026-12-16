@@ -89,8 +89,38 @@ export function IncidentPage(): JSX.Element {
       // Use store values (already loaded from localStorage via store initialization)
       const { sessionKey, ownerKey: storeOwnerKey, participantId: storedParticipantId } = useIncidentStore.getState();
       try {
+        let incident: import('../api/client').GetIncidentResponse;
 
-        const incident = await getIncident(token, sessionKey || undefined, storeOwnerKey || undefined);
+        // Try to load with auth first
+        try {
+          incident = await getIncident(token, sessionKey || undefined, storeOwnerKey || undefined);
+        } catch (authError) {
+          const message = authError instanceof Error ? authError.message : '';
+          // If UNAUTHORIZED, try public endpoint - this handles first-time participants
+          if (message.includes('UNAUTHORIZED') || message.includes('401') || message.includes('Unauthorized')) {
+            console.log('[IncidentPage] Unauthorized, trying public endpoint for token:', token);
+            const publicRes = await fetch(`${config.apiUrl}/api/incidents/${token}/public`);
+            if (publicRes.ok) {
+              const publicIncident = await publicRes.json() as { token: string; status: string; ownerId: string; createdAt: number };
+              // Store only public info - will show join dialog for participants
+              setIncident({
+                token: publicIncident.token,
+                status: publicIncident.status as 'live' | 'ended',
+                ownerId: publicIncident.ownerId,
+                participants: [],
+                events: [],
+                createdAt: publicIncident.createdAt,
+              });
+              // Clear any invalid stored credentials - user needs to join
+              // Do NOT call reset() as it clears the token we just set!
+              localStorage.removeItem('flytbase_incident_sessionKey');
+              localStorage.removeItem('flytbase_incident_participantId');
+              // Return to skip the rest of the try block and let finally set loading=false
+              return;
+            }
+          }
+          throw authError;
+        }
 
         setIncident(incident);
 

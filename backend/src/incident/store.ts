@@ -1,8 +1,14 @@
 import type { StoredIncident, StoredParticipant } from './types.js';
 import { createIncident, generateParticipantId, generateSessionKey } from './types.js';
+import { isBugActive, type BugFlag } from '../control/bugs.js';
 
 class IncidentStore {
   private incidents = new Map<string, StoredIncident>();
+
+  /** Check if a bug flag is active (uses global bug flags from control/bugs.ts) */
+  private isBugActive(flag: BugFlag): boolean {
+    return isBugActive(flag);
+  }
 
   /** Create a new incident with the given owner name. */
   start(ownerName: string): StoredIncident {
@@ -57,8 +63,8 @@ class IncidentStore {
     if (!incident) return null;
     if (incident.status !== 'live') return null;
 
-    // Check idempotency by requestId
-    if (incident.processedRequestIds.has(requestId)) {
+    // Check idempotency by requestId (unless BUG_DOUBLE_JOIN is active)
+    if (!this.isBugActive('BUG_DOUBLE_JOIN') && incident.processedRequestIds.has(requestId)) {
       // Find the participant created by this requestId
       for (const p of incident.participants.values()) {
         if ((p as any).requestId === requestId) {

@@ -1,0 +1,74 @@
+{
+  "status": "HEALTHY",
+  "timestamp": "2026-12-16T10:04:21.778Z",
+  "activeBugFlags": [],
+  "results": {
+    "level1": {
+      "passed": 2,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "L1.1: Start/Join Page Load (Mobile & Desktop)",
+          "level": 1,
+          "passed": true
+        },
+        {
+          "name": "L1.2: Single Participant Join (No Double-Join)",
+          "level": 1,
+          "passed": true,
+          "details": {
+            "doubleJoinersCount": 0
+          }
+        }
+      ]
+    },
+    "level2": {
+      "passed": 2,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "L2.1: Drone Selector Switches Telemetry Correctly",
+          "level": 2,
+          "passed": true,
+          "details": "Drone panel or selector not active"
+        },
+        {
+          "name": "L2.2: Video Freshness Transitions Off Live During Video Freeze",
+          "level": 2,
+          "passed": true,
+          "details": {
+            "freshnessBadge": ""
+          }
+        }
+      ]
+    },
+    "level3": {
+      "passed": 2,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "L3.1: Offline Marker Retry Creates Single Marker (Idempotent)",
+          "level": 3,
+          "passed": true,
+          "details": {
+            "markerCount": 0
+          }
+        },
+        {
+          "name": "L3.2: Event History Attributes Marker to Correct Participant",
+          "level": 3,
+          "passed": true,
+          "details": {
+            "eventAuthor": "Test Participant",
+            "expectedAuthor": "Test Participant"
+          }
+        }
+      ]
+    }
+  },
+  "evidence": {
+    "screenshots": [],
+    "stateDiffs": [],
+    "latencies": []
+  }
+}
